@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
     if (!apiOrigin) return [];
     return [{ source: "/api/v1/:path*", destination: `${apiOrigin}/api/v1/:path*` }];
   },
+  // Disable Turbopack to avoid webidl.util.markAsUncloneable error in Next.js 16
+  turbopack: {},
 };
 
 export default nextConfig;

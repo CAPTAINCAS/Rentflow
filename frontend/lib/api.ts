@@ -36,7 +36,11 @@ function csrfCookie(): string | null {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * Core API call with optional account_id injection for Super Admin account management.
+ * If accountId is provided, it's appended as a query parameter.
+ */
+export async function api<T = unknown>(path: string, init: RequestInit = {}, accountId?: string): Promise<T> {
   const headers = new Headers(init.headers);
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -46,7 +50,12 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
     const token = csrfCookie();
     if (token) headers.set("X-CSRF-Token", token);
   }
-  const response = await fetch(apiUrl(path), { ...init, headers, credentials: "include", cache: "no-store" });
+  let fullPath = path;
+  if (accountId) {
+    const separator = fullPath.includes("?") ? "&" : "?";
+    fullPath = `${fullPath}${separator}account_id=${accountId}`;
+  }
+  const response = await fetch(apiUrl(fullPath), { ...init, headers, credentials: "include", cache: "no-store" });
   const contentType = response.headers.get("content-type") ?? "";
   let body: unknown = null;
   if (response.status !== 204) {

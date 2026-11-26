@@ -10,6 +10,7 @@ import { api, apiUrl, asRecord, collection, firstValue, stringValue, type JsonRe
 import { formatDate, formatMoney } from "@/lib/format";
 import { buildTenantLedger } from "@/lib/ledger";
 import { useSession } from "@/components/app-shell";
+import { useAccountContext } from "@/components/account-context";
 import { EmptyState, ErrorState, Field, Loading, StatusPill } from "@/components/ui";
 
 type ScreenKind = "dashboard" | "properties" | "units" | "tenants" | "leases" | "ledger" | "payments" | "review" | "reports" | "tenant" | "tenantPayments" | "maintenance" | "maintenanceDetail" | "maintenanceManage";
@@ -97,6 +98,7 @@ function renderValue(row: JsonRecord, key: string) {
   if (/amount|balance|rent|deposit|paid/.test(key)) return formatMoney(value);
   if (/date|_at$/.test(key)) return formatDate(value);
   if (key === "status") return <StatusPill value={value} />;
+  if (key === "category") return <span>{categoryLabel(value)}</span>;
   if (key === "days_overdue") return `${stringValue(value)} days`;
   if (typeof value === "object") return stringValue(asRecord(value)?.name) || "—";
   return stringValue(value);
@@ -110,8 +112,8 @@ function Panel({ title, aside, children }: { title: string; aside?: ReactNode; c
 function Table({ rows, columns, emptyTitle, emptyDetail, actions }: { rows: JsonRecord[]; columns: string[]; emptyTitle: string; emptyDetail: string; actions?: (row: JsonRecord) => ReactNode }) {
   return <div className="table-wrap">{rows.length === 0 ? <EmptyState title={emptyTitle} detail={emptyDetail} /> : <table><thead><tr>{columns.map(column => <th key={column}>{labelOf(column)}</th>)}{actions && <th>Actions</th>}</tr></thead><tbody>{rows.map((row, index) => <tr key={stringValue(row.id) || String(index)}>{columns.map(column => <td key={column}>{renderValue(row, column)}</td>)}{actions && <td>{actions(row)}</td>}</tr>)}</tbody></table>}</div>;
 }
-function useList(key: string, endpoint: string, resourceKey: string) {
-  return useQuery<JsonRecord[]>({ queryKey: [key], queryFn: async () => collection(await api(endpoint), resourceKey) });
+function useList(key: string, endpoint: string, resourceKey: string, accountId?: string) {
+  return useQuery<JsonRecord[]>({ queryKey: [key, accountId], queryFn: async () => collection(await api(endpoint, {}, accountId), resourceKey) });
 }
 function QueryError({ error, retry }: { error: unknown; retry: () => void }) {
   return <ErrorState message={(error as Error)?.message || "The API could not return this information."} onRetry={retry} />;
@@ -122,7 +124,9 @@ function Metric({ label, value, note }: { label: string; value: string; note?: s
 function metricValue(source: JsonRecord, keys: string[]) { return firstValue(source, keys); }
 
 function Dashboard() {
-  const query = useQuery<JsonRecord>({ queryKey: ["dashboard"], queryFn: () => api<JsonRecord>("/dashboard") });
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const query = useQuery<JsonRecord>({ queryKey: ["dashboard", accountId], queryFn: () => api<JsonRecord>("/dashboard", {}, accountId) });
   if (query.isPending) return <><Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." /><Loading label="Loading dashboard" /></>;
   if (query.isError) return <><Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." /><QueryError error={query.error} retry={() => query.refetch()} /></>;
   const data = query.data ?? {};
@@ -151,8 +155,12 @@ function Dashboard() {
   </>;
 }
 
-function formOptions(): Promise<FormOptions> {
-  return Promise.all([api("/properties"), api("/units"), api("/tenants")]).then(([properties, units, tenants]) => ({
+function formOptions(accountId?: string): Promise<FormOptions> {
+  return Promise.all([
+    api("/properties", {}, accountId),
+    api("/units", {}, accountId),
+    api("/tenants", {}, accountId),
+  ]).then(([properties, units, tenants]) => ({
     properties: collection(properties, "properties"),
     units: collection(units, "units"),
     tenants: collection(tenants, "tenants"),
@@ -180,12 +188,14 @@ function EntityForm({ spec, initial, options, optionsLoading, onCancel, onSaved 
 
 function EntityManager({ name }: { name: keyof typeof specs }) {
   const spec = specs[name];
-  const query = useList(spec.key, spec.endpoint, spec.key);
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const query = useList(spec.key, spec.endpoint, spec.key, accountId);
   const client = useQueryClient();
   const [editing, setEditing] = useState<JsonRecord | null | "new">(null);
   const [error, setError] = useState("");
   const needsOptions = name === "units" || name === "leases";
-  const optionsQuery = useQuery<FormOptions>({ queryKey: ["form-options"], queryFn: formOptions, enabled: needsOptions });
+  const optionsQuery = useQuery<FormOptions>({ queryKey: ["form-options", accountId], queryFn: () => formOptions(accountId), enabled: needsOptions });
   const options = optionsQuery.data ?? { properties: [], units: [], tenants: [] };
   const save = useMutation({
     mutationFn: ({ values, id }: { values: Record<string, string>; id?: string }) => {
@@ -194,17 +204,17 @@ function EntityManager({ name }: { name: keyof typeof specs }) {
         const field = spec.fields.find(item => item.name === key);
         body[key] = value === "" ? null : field?.type === "number" ? Number(value) : value;
       }
-      return api(id ? `${spec.endpoint}/${encodeURIComponent(id)}` : spec.endpoint, { method: id ? "PATCH" : "POST", body: JSON.stringify(body) });
+      return api(id ? `${spec.endpoint}/${encodeURIComponent(id)}` : spec.endpoint, { method: id ? "PATCH" : "POST", body: JSON.stringify(body) }, accountId);
     },
     onSuccess: async () => {
       setError(""); setEditing(null);
-      await Promise.all([client.invalidateQueries({ queryKey: [spec.key] }), client.invalidateQueries({ queryKey: ["form-options"] }), client.invalidateQueries({ queryKey: ["dashboard"] })]);
+      await Promise.all([client.invalidateQueries({ queryKey: [spec.key, accountId] }), client.invalidateQueries({ queryKey: ["form-options", accountId] }), client.invalidateQueries({ queryKey: ["dashboard", accountId] })]);
     },
     onError: error => setError((error as Error).message),
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api(`${spec.endpoint}/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: [spec.key] }); await client.invalidateQueries({ queryKey: ["form-options"] }); },
+    mutationFn: (id: string) => api(`${spec.endpoint}/${encodeURIComponent(id)}`, { method: "DELETE" }, accountId),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: [spec.key, accountId] }); await client.invalidateQueries({ queryKey: ["form-options", accountId] }); },
     onError: error => setError((error as Error).message),
   });
   const onSaved = (values: Record<string, string>) => {
@@ -218,7 +228,7 @@ function EntityManager({ name }: { name: keyof typeof specs }) {
     <Panel title={`${spec.title} register`} aside={<span className="muted">{query.data ? `${query.data.length} records` : "Live records"}</span>}>
       {editing && <EntityForm key={editing === "new" ? "new" : stringValue(editing.id)} spec={spec} initial={initial} options={options} optionsLoading={needsOptions && optionsQuery.isPending} onCancel={() => setEditing(null)} onSaved={onSaved} />}
       {query.isPending ? <Loading label={`Loading ${spec.title.toLowerCase()}`} /> : query.isError ? <QueryError error={query.error} retry={() => query.refetch()} /> :
-        <Table rows={query.data ?? []} columns={spec.columns} emptyTitle={`No ${spec.title.toLowerCase()} yet`} emptyDetail={`Create the first ${spec.singular} record when you’re ready. No sample records are shown.`} actions={row => <div className="row-actions">
+        <Table rows={query.data ?? []} columns={spec.columns} emptyTitle={`No ${spec.title.toLowerCase()} yet`} emptyDetail={`Create the first ${spec.singular} record when you're ready. No sample records are shown.`} actions={row => <div className="row-actions">
           {spec.editable && <button className="row-action" onClick={() => { setError(""); setEditing(row); }}>Edit</button>}
           {spec.deletable && <button className="row-action danger" onClick={() => { const id = stringValue(row.id); if (id && window.confirm(`Delete this ${spec.singular}? This action cannot be undone.`)) remove.mutate(id); }}>Delete</button>}
         </div>} />}
@@ -227,9 +237,11 @@ function EntityManager({ name }: { name: keyof typeof specs }) {
 }
 
 function Ledger() {
-  const invoices = useList("invoices", "/invoices", "invoices");
-  const payments = useList("payments", "/payments", "payments");
-  const arrears = useList("arrears", "/arrears", "arrears");
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const invoices = useList("invoices", "/invoices", "invoices", accountId);
+  const payments = useList("payments", "/payments", "payments", accountId);
+  const arrears = useList("arrears", "/arrears", "arrears", accountId);
   if (invoices.isPending || payments.isPending || arrears.isPending) return <><Header eyebrow="RENT RECORDS" title="Invoice ledger" description="Account-scoped invoices, completed payments, running balances and overdue items." /><Loading label="Loading ledger and arrears" /></>;
   if (invoices.isError) return <><Header eyebrow="RENT RECORDS" title="Invoice ledger" description="Account-scoped invoices and payment history." /><QueryError error={invoices.error} retry={() => invoices.refetch()} /></>;
   if (payments.isError) return <><Header eyebrow="RENT RECORDS" title="Invoice ledger" description="Account-scoped invoices and payment history." /><QueryError error={payments.error} retry={() => payments.refetch()} /></>;
@@ -247,9 +259,11 @@ function Ledger() {
 }
 
 function Payments({ review = false }: { review?: boolean }) {
-  const query = useList(review ? "unmatched" : "payments", review ? "/payments/unmatched" : "/payments", "payments");
-  const units = useList("units", "/units", "units");
-  const tenants = useList("tenants", "/tenants", "tenants");
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const query = useList(review ? "unmatched" : "payments", review ? "/payments/unmatched" : "/payments", "payments", accountId);
+  const units = useList("units", "/units", "units", accountId);
+  const tenants = useList("tenants", "/tenants", "tenants", accountId);
   const client = useQueryClient();
   const [assign, setAssign] = useState<{ id: string; unit: string } | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -258,14 +272,20 @@ function Payments({ review = false }: { review?: boolean }) {
   const [method, setMethod] = useState("cash");
   const [notes, setNotes] = useState("");
   const [notice, setNotice] = useState("");
-  const refreshRecords = async () => Promise.all([client.invalidateQueries({ queryKey: ["unmatched"] }), client.invalidateQueries({ queryKey: ["payments"] }), client.invalidateQueries({ queryKey: ["invoices"] }), client.invalidateQueries({ queryKey: ["arrears"] }), client.invalidateQueries({ queryKey: ["dashboard"] })]);
+  const refreshRecords = async () => Promise.all([
+    client.invalidateQueries({ queryKey: ["unmatched", accountId] }),
+    client.invalidateQueries({ queryKey: ["payments", accountId] }),
+    client.invalidateQueries({ queryKey: ["invoices", accountId] }),
+    client.invalidateQueries({ queryKey: ["arrears", accountId] }),
+    client.invalidateQueries({ queryKey: ["dashboard", accountId] }),
+  ]);
   const assignment = useMutation({
-    mutationFn: ({ id, unit_id }: { id: string; unit_id: string }) => api(`/payments/${encodeURIComponent(id)}/assign`, { method: "POST", body: JSON.stringify({ unit_id }) }),
-    onSuccess: async () => { setNotice("Payment assigned to the unit’s active tenant and allocated by the ledger."); setAssign(null); await refreshRecords(); },
+    mutationFn: ({ id, unit_id }: { id: string; unit_id: string }) => api(`/payments/${encodeURIComponent(id)}/assign`, { method: "POST", body: JSON.stringify({ unit_id }) }, accountId),
+    onSuccess: async () => { setNotice("Payment assigned to the unit's active tenant and allocated by the ledger."); setAssign(null); await refreshRecords(); },
     onError: error => setNotice((error as Error).message),
   });
   const manualPayment = useMutation({
-    mutationFn: () => api("/payments", { method: "POST", body: JSON.stringify({ tenant_id: tenantId, amount: Number(amount), method, notes }) }),
+    mutationFn: () => api("/payments", { method: "POST", body: JSON.stringify({ tenant_id: tenantId, amount: Number(amount), method, notes }) }, accountId),
     onSuccess: async () => { setNotice("Payment recorded and allocated to the tenant ledger."); setRecordOpen(false); setTenantId(""); setAmount(""); setNotes(""); await refreshRecords(); },
     onError: error => setNotice((error as Error).message),
   });
@@ -300,7 +320,11 @@ function Payments({ review = false }: { review?: boolean }) {
 }
 
 function Reports() {
-  return <><Header eyebrow="ACCOUNT REPORTS" title="Reports" description="Download account-backed CSV files for a selected collection month and current arrears." /><div className="report-links"><div className="report-card"><strong>Monthly collection</strong><span>Completed collection transactions for the chosen month (defaults to the current month).</span><a href={apiUrl("/reports/collections.csv")} download>Download collections CSV ↗</a></div><div className="report-card"><strong>Arrears register</strong><span>Open invoice balances with the number of days overdue.</span><a href={apiUrl("/reports/arrears.csv")} download>Download arrears CSV ↗</a></div></div><p className="side-note" style={{ marginTop: 18 }}>Report downloads use your account session and include only records in this landlord account.</p></>;
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const collectionsUrl = accountId ? `${apiUrl("/reports/collections.csv")}?account_id=${accountId}` : apiUrl("/reports/collections.csv");
+  const arrearsUrl = accountId ? `${apiUrl("/reports/arrears.csv")}?account_id=${accountId}` : apiUrl("/reports/arrears.csv");
+  return <><Header eyebrow="ACCOUNT REPORTS" title="Reports" description="Download account-backed CSV files for a selected collection month and current arrears." /><div className="report-links"><div className="report-card"><strong>Monthly collection</strong><span>Completed collection transactions for the chosen month (defaults to the current month).</span><a href={collectionsUrl} download>Download collections CSV ↗</a></div><div className="report-card"><strong>Arrears register</strong><span>Open invoice balances with the number of days overdue.</span><a href={arrearsUrl} download>Download arrears CSV ↗</a></div></div><p className="side-note" style={{ marginTop: 18 }}>Report downloads use your account session and include only records in this landlord account.</p></>;
 }
 
 function TenantHome({ paymentsOnly = false }: { paymentsOnly?: boolean }) {
@@ -364,20 +388,6 @@ const MAINTENANCE_CATEGORIES = [
   { value: "general_repair", label: "General repair" },
   { value: "other", label: "Other" },
 ];
-
-const MAINTENANCE_STATUSES = [
-  { value: "submitted", label: "Submitted" },
-  { value: "under_review", label: "Under review" },
-  { value: "assigned", label: "Assigned" },
-  { value: "in_progress", label: "In progress" },
-  { value: "resolved", label: "Resolved" },
-  { value: "rejected", label: "Rejected" },
-];
-
-function statusLabel(value: unknown): string {
-  const found = MAINTENANCE_STATUSES.find(s => s.value === value);
-  return found ? found.label : stringValue(value);
-}
 
 function categoryLabel(value: unknown): string {
   const found = MAINTENANCE_CATEGORIES.find(c => c.value === value);
@@ -454,13 +464,15 @@ function MaintenanceRequestDetail() {
 }
 
 function LandlordMaintenance() {
-  const requests = useList("landlord-maintenance", "/maintenance/requests", "maintenance-requests");
+  const { managedAccount } = useAccountContext();
+  const accountId = managedAccount?.id;
+  const requests = useList("landlord-maintenance", "/maintenance/requests", "maintenance-requests", accountId);
   const client = useQueryClient();
   const [notice, setNotice] = useState("");
 
   const updateStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) => api(`/maintenance/requests/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
-    onSuccess: async () => { setNotice("Request status updated."); await client.invalidateQueries({ queryKey: ["landlord-maintenance"] }); },
+    mutationFn: ({ id, status }: { id: string; status: string }) => api(`/maintenance/requests/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }, accountId),
+    onSuccess: async () => { setNotice("Request status updated."); await client.invalidateQueries({ queryKey: ["landlord-maintenance", accountId] }); },
     onError: error => setNotice((error as Error).message),
   });
 

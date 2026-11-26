@@ -92,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/reset-password", s.resetPassword)
 		r.Post("/activate", s.activateAccount)
 		r.Post("/admin-reset", s.adminResetSuperAdmin)
+		r.Post("/convert-to-super-admin", s.convertToSuperAdmin)
 		r.Group(func(a chi.Router) { a.Use(s.auth); a.Get("/me", s.me) })
 	})
 	api.Group(func(a chi.Router) { a.Use(s.auth); a.Get("/me", s.me) })
@@ -715,6 +716,107 @@ func (s *Server) activateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	writeData(w, 200, map[string]string{"message": "account activated"})
 }
+
+// convertToSuperAdmin converts an existing user (landlord/agent/tenant) to super_admin.
+// This is an explicit, one-time provisioning operation protected by ADMIN_RESET_TOKEN.
+// It preserves the user ID and email, sets account_id=NULL and tenant_id=NULL per
+// the super_admin constraint, revokes all refresh tokens, and logs an audit entry.
+func (s *Server) convertToSuperAdmin(w http.ResponseWriter, r *http.Request) {
+	if s.C.AdminResetToken == "" || len(s.C.AdminResetToken) < 32 {
+		writeErr(w, 503, "unconfigured", "admin conversion is not configured")
+		return
+	}
+	var in struct {
+		ResetToken string `json:"reset_token"`
+	}
+	if decode(r, &in) != nil || in.ResetToken == "" {
+		writeErr(w, 400, "invalid_request", "reset_token required")
+		return
+	}
+	if len(in.ResetToken) != len(s.C.AdminResetToken) || subtle.ConstantTimeCompare([]byte(in.ResetToken), []byte(s.C.AdminResetToken)) != 1 {
+		writeErr(w, 403, "forbidden", "invalid reset token")
+		return
+	}
+
+	if s.C.SuperAdminEmail == "" || s.C.SuperAdminPassword == "" {
+		writeErr(w, 400, "unconfigured", "SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be set")
+		return
+	}
+	if err := validatePassword(s.C.SuperAdminPassword); err != nil {
+		writeErr(w, 400, "invalid_password", "configured super_admin password does not meet policy")
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(s.C.SuperAdminEmail))
+	hash, err := bcrypt.GenerateFromPassword([]byte(s.C.SuperAdminPassword), bcrypt.DefaultCost)
+	if err != nil {
+		writeErr(w, 500, "internal", "could not secure password")
+		return
+	}
+
+	tx, err := s.DB.Begin(r.Context())
+	if err != nil {
+		writeErr(w, 500, "internal", "database error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	// Find the user by email and verify they are not already super_admin
+	var userID, currentRole, currentAccountID string
+	err = tx.QueryRow(r.Context(),
+		`SELECT id, role, account_id FROM users WHERE lower(email)=$1`,
+		email).Scan(&userID, &currentRole, &currentAccountID)
+	if err == pgx.ErrNoRows {
+		writeErr(w, 404, "not_found", "no user found with configured SUPER_ADMIN_EMAIL")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "internal", "database error")
+		return
+	}
+	if currentRole == "super_admin" {
+		writeErr(w, 409, "already_super_admin", "user is already a super_admin")
+		return
+	}
+
+	// Convert: update role, clear account_id, set new password hash
+	_, err = tx.Exec(r.Context(),
+		`UPDATE users SET role='super_admin', account_id=NULL, password_hash=$1 WHERE id=$2`,
+		string(hash), userID)
+	if err != nil {
+		writeErr(w, 500, "internal", "failed to convert user to super_admin")
+		return
+	}
+
+	// Revoke all refresh tokens for this user (force re-login with new role)
+	_, err = tx.Exec(r.Context(), `DELETE FROM refresh_tokens WHERE user_id=$1`, userID)
+	if err != nil {
+		writeErr(w, 500, "internal", "failed to revoke refresh tokens")
+		return
+	}
+
+	// Audit log
+	_, err = tx.Exec(r.Context(),
+		`INSERT INTO audit_logs(actor_id, actor_role, actor_email, action, resource_type, resource_id, metadata)
+		 VALUES($1, 'super_admin', $2, 'convert_to_super_admin', 'user', $1, $3)`,
+		userID, email, fmt.Sprintf(`{"previous_role": "%s", "previous_account_id": "%s"}`, currentRole, currentAccountID))
+	if err != nil {
+		writeErr(w, 500, "internal", "failed to write audit log")
+		return
+	}
+
+	if err = tx.Commit(r.Context()); err != nil {
+		writeErr(w, 500, "internal", "failed to commit conversion")
+		return
+	}
+
+	s.Log.Info("super_admin conversion completed", "user_id", userID, "previous_role", currentRole)
+	writeData(w, 200, map[string]string{"message": "user converted to super_admin", "user_id": userID})
+}
+
+// adminResetSuperAdmin resets the password for an existing super_admin account.
+// It does NOT change the email and does NOT auto-convert other roles.
+// Requires ADMIN_RESET_TOKEN and a valid new password.
 func (s *Server) adminResetSuperAdmin(w http.ResponseWriter, r *http.Request) {
 	if s.C.AdminResetToken == "" || len(s.C.AdminResetToken) < 32 {
 		writeErr(w, 503, "unconfigured", "admin reset is not configured")
@@ -723,7 +825,6 @@ func (s *Server) adminResetSuperAdmin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ResetToken string `json:"reset_token"`
 		Password   string `json:"password"`
-		Email      string `json:"email"`
 	}
 	if decode(r, &in) != nil || in.ResetToken == "" || validatePassword(in.Password) != nil {
 		writeErr(w, 400, "invalid_request", "reset_token and valid password required")
@@ -738,12 +839,14 @@ func (s *Server) adminResetSuperAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "internal", "could not secure password")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" {
-		email = strings.ToLower(strings.TrimSpace(s.C.SuperAdminEmail))
+
+	// Update password for existing super_admin only (no email change)
+	tag, err := s.DB.Exec(r.Context(), `UPDATE users SET password_hash=$1 WHERE role='super_admin'`, string(hash))
+	if err != nil {
+		writeErr(w, 500, "internal", "database error")
+		return
 	}
-	tag, err := s.DB.Exec(r.Context(), `UPDATE users SET password_hash=$1, email=lower($2) WHERE role='super_admin'`, string(hash), email)
-	if err != nil || tag.RowsAffected() == 0 {
+	if tag.RowsAffected() == 0 {
 		writeErr(w, 404, "not_found", "no super_admin account found")
 		return
 	}
@@ -923,6 +1026,11 @@ func (s *Server) bind(next http.Handler) http.Handler {
 // logged. Call this after migrations have run and the server is constructed.
 // All account and user creation happens inside a single database transaction
 // so a partial failure cannot leave an orphaned account.
+// BootstrapSuperAdmin creates the platform super_admin account from
+// configuration environment variables. It is idempotent: if a super_admin
+// already exists, it does nothing. If the configured email exists with a
+// different role, it logs a clear error and stops — it does NOT auto-convert.
+// Use the explicit /convert-to-super-admin endpoint for conversions.
 func (s *Server) BootstrapSuperAdmin() error {
 	if s.C.SuperAdminEmail == "" || s.C.SuperAdminPassword == "" {
 		return nil
@@ -931,28 +1039,53 @@ func (s *Server) BootstrapSuperAdmin() error {
 		s.Log.Error("super_admin bootstrap password does not meet policy", "error", err.Error())
 		return err
 	}
+
 	tx, e := s.DB.Begin(context.Background())
 	if e != nil {
 		s.Log.Warn("super_admin bootstrap could not start transaction", "error", e)
 		return e
 	}
 	defer tx.Rollback(context.Background())
-	var exists bool
-	e = tx.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM users WHERE role='super_admin')`).Scan(&exists)
+
+	email := strings.ToLower(strings.TrimSpace(s.C.SuperAdminEmail))
+
+	// Check if a super_admin already exists
+	var superAdminExists bool
+	e = tx.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM users WHERE role='super_admin')`).Scan(&superAdminExists)
 	if e != nil {
-		s.Log.Warn("super_admin bootstrap could not check existing users", "error", e)
+		s.Log.Warn("super_admin bootstrap could not check existing super_admin", "error", e)
 		return e
 	}
-	if exists {
+	if superAdminExists {
 		return nil
 	}
+
+	// Check if configured email already exists with a different role
+	var userID, currentRole, currentAccountID string
+	e = tx.QueryRow(context.Background(),
+		`SELECT id, role, account_id FROM users WHERE lower(email)=$1`,
+		email).Scan(&userID, &currentRole, &currentAccountID)
+	if e == nil {
+		// Email exists but is not super_admin (checked above)
+		s.Log.Error("super_admin bootstrap blocked: configured email already exists with different role",
+			"email", email, "existing_role", currentRole, "existing_user_id", userID, "existing_account_id", currentAccountID)
+		return fmt.Errorf("super_admin bootstrap blocked: email %s already exists as %s (use /convert-to-super-admin endpoint)", email, currentRole)
+	}
+	if e != pgx.ErrNoRows {
+		s.Log.Warn("super_admin bootstrap could not check existing user", "error", e)
+		return e
+	}
+
+	// No super_admin exists and email is not in use - create new super_admin
 	hash, e := bcrypt.GenerateFromPassword([]byte(s.C.SuperAdminPassword), bcrypt.DefaultCost)
 	if e != nil {
 		s.Log.Warn("super_admin bootstrap could not hash password", "error", e)
 		return e
 	}
 	var uid string
-	e = tx.QueryRow(context.Background(), `INSERT INTO users(account_id,email,full_name,phone,password_hash,role) VALUES(NULL,lower($1),$2,'',$3,'super_admin') RETURNING id`, s.C.SuperAdminEmail, s.C.SuperAdminName, string(hash)).Scan(&uid)
+	e = tx.QueryRow(context.Background(),
+		`INSERT INTO users(account_id,email,full_name,phone,password_hash,role) VALUES(NULL,lower($1),$2,'',$3,'super_admin') RETURNING id`,
+		s.C.SuperAdminEmail, s.C.SuperAdminName, string(hash)).Scan(&uid)
 	if e != nil {
 		s.Log.Warn("super_admin bootstrap could not create user", "error", e)
 		return e
