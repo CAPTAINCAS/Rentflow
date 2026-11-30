@@ -1,22 +1,6 @@
-"use client";
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useSession } from "@/components/app-shell";
-import { Loading } from "@/components/ui";
 
 export default function Home() {
-  const q = useSession();
-  const router = useRouter();
-  useEffect(() => {
-    if (q.data) {
-      const role = String(q.data.role ?? "").toLowerCase();
-      router.replace(role.includes("tenant") ? "/tenant" : "/dashboard");
-    }
-  }, [q.data, router]);
-  if (q.isPending) return <div className="session-loading"><Loading label="Checking your account" /></div>;
-  if (q.data) return <div className="session-loading"><Loading label="Opening your workspace" /></div>;
-
   return (
     <main className="landing">
       <header className="landing-nav">
