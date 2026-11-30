@@ -28,7 +28,14 @@ export function apiUrl(path: string): string {
   return `${API_BASE}/api/v1${suffix}`;
 }
 
+let storedCsrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null) {
+  storedCsrfToken = token;
+}
+
 function csrfCookie(): string | null {
+  if (storedCsrfToken) return storedCsrfToken;
   if (typeof document === "undefined") return null;
   const part = document.cookie.split(";").map(value => value.trim()).find(value => value.startsWith("rf_csrf="));
   if (!part) return null;

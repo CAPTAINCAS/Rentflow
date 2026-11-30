@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, asRecord, stringValue, type JsonRecord } from "@/lib/api";
+import { api, asRecord, stringValue, type JsonRecord, setCsrfToken } from "@/lib/api";
 import { Loading } from "@/components/ui";
 import { useAccountContext } from "./account-context";
 import type { ReactNode } from "react";
@@ -84,7 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { managedAccount, isManagingAccount, clearManagedAccount } = useAccountContext();
   const logout = useMutation({
     mutationFn: () => api("/auth/logout", { method: "POST", body: JSON.stringify({}) }),
-    onSuccess: async () => { clearManagedAccount(); await queryClient.setQueryData(["session"], null); await queryClient.clear(); router.push("/login"); },
+    onSuccess: async () => { setCsrfToken(null); clearManagedAccount(); await queryClient.setQueryData(["session"], null); await queryClient.clear(); router.push("/login"); },
   });
   if (pathname === "/" || ["/login", "/register", "/forgot-password", "/reset-password"].includes(pathname)) return <>{children}</>;
   if (sessionQuery.isPending) return <main className="session-loading"><Brand /><Loading label="Checking your session" /></main>;

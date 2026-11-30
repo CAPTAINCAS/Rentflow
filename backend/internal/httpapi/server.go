@@ -545,8 +545,8 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, p Principa
 		writeErr(w, 500, "internal", "could not create session")
 		return
 	}
-	s.setCookies(w, access, refresh)
-	writeData(w, 200, map[string]any{"user": map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": p.Role, "accountId": p.AccountID, "tenantId": p.TenantID}, "expiresIn": int(s.C.AccessTTL.Seconds())})
+	csrfToken := s.setCookies(w, access, refresh)
+	writeData(w, 200, map[string]any{"user": map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": p.Role, "accountId": p.AccountID, "tenantId": p.TenantID}, "expiresIn": int(s.C.AccessTTL.Seconds()), "csrfToken": csrfToken})
 }
 func cookieSameSite(secure bool) http.SameSite {
 	if secure {
@@ -554,11 +554,13 @@ func cookieSameSite(secure bool) http.SameSite {
 	}
 	return http.SameSiteLaxMode
 }
-func (s *Server) setCookies(w http.ResponseWriter, a, rf string) {
+func (s *Server) setCookies(w http.ResponseWriter, a, rf string) string {
 	same := cookieSameSite(s.C.CookieSecure)
+	var csrfToken string
 	csrf := make([]byte, 32)
 	if _, e := rand.Read(csrf); e == nil {
-		http.SetCookie(w, &http.Cookie{Name: "rf_csrf", Value: base64.RawURLEncoding.EncodeToString(csrf), Path: "/", Secure: s.C.CookieSecure, SameSite: same, Domain: s.C.CookieDomain})
+		csrfToken = base64.RawURLEncoding.EncodeToString(csrf)
+		http.SetCookie(w, &http.Cookie{Name: "rf_csrf", Value: csrfToken, Path: "/", Secure: s.C.CookieSecure, SameSite: same, Domain: s.C.CookieDomain})
 	}
 	base := http.Cookie{Path: "/api/v1", HttpOnly: true, Secure: s.C.CookieSecure, SameSite: same, Domain: s.C.CookieDomain}
 	base.Name = "rf_access"
@@ -570,6 +572,7 @@ func (s *Server) setCookies(w http.ResponseWriter, a, rf string) {
 	base.Path = "/api/v1/auth"
 	base.MaxAge = int(s.C.RefreshTTL.Seconds())
 	w.Header().Add("Set-Cookie", base.String())
+	return csrfToken
 }
 func (s *Server) clearCookies(w http.ResponseWriter) {
 	for _, name := range []string{"rf_access", "rf_refresh", "rf_csrf"} {

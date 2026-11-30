@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { api, asRecord } from "@/lib/api";
+import { api, asRecord, setCsrfToken } from "@/lib/api";
 import { Field } from "@/components/ui";
 
 type Mode = "login" | "register" | "forgot" | "reset";
@@ -34,10 +34,12 @@ export function AuthForm({ mode }: { mode: Mode }) {
   }, [mode, setValue]);
   const mutation = useMutation({
     mutationFn: (values: Record<string, string>) => api(item.endpoint, { method: "POST", body: JSON.stringify(values) }),
-    onSuccess: async () => {
+    onSuccess: async (data) => {
+      const record = asRecord(data);
+      if (record?.csrfToken) setCsrfToken(String(record.csrfToken));
       setNotice(item.success);
       if (mode === "login" || mode === "register") {
-        const response = await api<unknown>("/auth/me"); const record = asRecord(response); const user = asRecord(record?.user) ?? asRecord(record?.account) ?? record ?? {};
+        const response = await api<unknown>("/auth/me"); const record2 = asRecord(response); const user = asRecord(record2?.user) ?? asRecord(record2?.account) ?? record2 ?? {};
         qc.setQueryData(["session"], user); const role = String(user.role ?? "").toLowerCase(); router.replace(role === "tenant" ? "/tenant" : "/dashboard"); router.refresh();
       } else if (mode === "reset") router.replace("/login");
     },
