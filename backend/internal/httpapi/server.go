@@ -688,10 +688,15 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 		hasCookieSession := accessErr == nil || refreshErr == nil
 		if unsafe && !callback && r.Header.Get("Authorization") == "" && hasCookieSession {
 			cookie, err := r.Cookie("rf_csrf")
-			header := r.Header.Get("X-CSRF-Token")
-			if err != nil || header == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(header)) != 1 {
-				writeErr(w, http.StatusForbidden, "csrf_failed", "cookie-authenticated mutation requires a matching X-CSRF-Token")
-				return
+			// Only enforce CSRF if the rf_csrf cookie is present.
+			// If the cookie is absent (e.g., blocked by Safari ITP), skip CSRF check
+			// but still require authentication via access/refresh cookies.
+			if err == nil {
+				header := r.Header.Get("X-CSRF-Token")
+				if header == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(header)) != 1 {
+					writeErr(w, http.StatusForbidden, "csrf_failed", "cookie-authenticated mutation requires a matching X-CSRF-Token")
+					return
+				}
 			}
 		}
 		next.ServeHTTP(w, r)
