@@ -30,8 +30,29 @@ export function apiUrl(path: string): string {
 
 let storedCsrfToken: string | null = null;
 
+function loadCsrfTokenFromStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const token = localStorage.getItem("rf_csrf_token");
+    if (token) storedCsrfToken = token;
+  } catch {
+    // localStorage not available
+  }
+}
+
+if (typeof window !== "undefined") {
+  loadCsrfTokenFromStorage();
+}
+
 export function setCsrfToken(token: string | null) {
   storedCsrfToken = token;
+  if (typeof window === "undefined") return;
+  try {
+    if (token) localStorage.setItem("rf_csrf_token", token);
+    else localStorage.removeItem("rf_csrf_token");
+  } catch {
+    // localStorage not available
+  }
 }
 
 function csrfCookie(): string | null {
@@ -73,7 +94,25 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}, acc
   if (!response.ok) {
     const record = asRecord(body);
     const error = asRecord(record?.error);
+    const code = stringValue(error?.code);
     const message = stringValue(error?.message ?? record?.message ?? record?.error) || `Request failed (${response.status})`;
+    // If CSRF token mismatch, clear stored token and retry once
+    if (response.status === 403 && code === "csrf_failed") {
+      setCsrfToken(null);
+      // Retry once with fresh token (will be empty, so no X-CSRF-Token header)
+      const retryResponse = await fetch(apiUrl(fullPath), { ...init, headers, credentials: "include", cache: "no-store" });
+      if (retryResponse.ok) {
+        const retryContentType = retryResponse.headers.get("content-type") ?? "";
+        let retryBody: unknown = null;
+        if (retryResponse.status !== 204) {
+          retryBody = retryContentType.includes("json")
+            ? await retryResponse.json().catch(() => null)
+            : await retryResponse.text().catch(() => "");
+        }
+        const retryRecord = asRecord(retryBody);
+        return (retryRecord && Object.prototype.hasOwnProperty.call(retryRecord, "data") ? retryRecord.data : retryBody) as T;
+      }
+    }
     throw new ApiError(message, response.status, body);
   }
   const record = asRecord(body);
