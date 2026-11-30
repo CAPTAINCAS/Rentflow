@@ -805,7 +805,8 @@ func (s *Server) convertToSuperAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err = tx.Commit(r.Context()); err != nil {
-		writeErr(w, 500, "internal", "failed to commit conversion")
+		s.Log.Error("super_admin conversion commit failed", "error", err)
+		writeErr(w, 500, "internal", "failed to commit conversion: "+err.Error())
 		return
 	}
 
