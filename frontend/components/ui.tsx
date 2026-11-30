@@ -35,3 +35,135 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "good" | "warm" | "bad" | "neutral" }) {
   return <span className={`status status-${tone}`}>{children}</span>;
 }
+
+// Skeleton loaders for better perceived performance
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div className={`skeleton ${className}`} aria-hidden="true" />;
+}
+
+export function SkeletonText({ lines = 1, className = "" }: { lines?: number; className?: string }) {
+  return (
+    <div className={`skeleton-text ${className}`} aria-hidden="true">
+      {Array.from({ length: lines }, (_, i) => (
+        <div key={i} className="skeleton-line" style={{ width: i === lines - 1 ? "60%" : "100%" }} />
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonCard({ className = "" }: { className?: string }) {
+  return (
+    <div className={`skeleton-card ${className}`} aria-hidden="true">
+      <Skeleton className="skeleton-card-header" />
+      <SkeletonText lines={3} />
+    </div>
+  );
+}
+
+export function SkeletonMetric({ className = "" }: { className?: string }) {
+  return (
+    <div className={`skeleton-metric ${className}`} aria-hidden="true">
+      <Skeleton className="skeleton-metric-label" />
+      <Skeleton className="skeleton-metric-value" />
+    </div>
+  );
+}
+
+export function SkeletonTable({ rows = 5, columns = 4, className = "" }: { rows?: number; columns?: number; className?: string }) {
+  return (
+    <div className={`skeleton-table ${className}`} aria-hidden="true">
+      <div className="skeleton-table-header">
+        {Array.from({ length: columns }, (_, i) => <Skeleton key={i} className="skeleton-table-th" />)}
+      </div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skeleton-table-row">
+          {Array.from({ length: columns }, (_, j) => <Skeleton key={j} className="skeleton-table-td" />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DashboardSkeleton() {
+  return (
+    <div className="dashboard-skeleton" aria-hidden="true">
+      <div className="skeleton-page-header">
+        <SkeletonText lines={2} className="skeleton-header-text" />
+        <Skeleton className="skeleton-header-action" />
+      </div>
+      <div className="skeleton-summary-band">
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+      </div>
+      <div className="skeleton-content-grid">
+        <div>
+          <SkeletonCard className="skeleton-panel" />
+          <SkeletonTable rows={4} columns={6} />
+        </div>
+        <aside>
+          <SkeletonCard className="skeleton-quick-links" />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+export function PlatformSkeleton() {
+  return (
+    <div className="platform-skeleton" aria-hidden="true">
+      <div className="skeleton-page-header">
+        <SkeletonText lines={2} className="skeleton-header-text" />
+      </div>
+      <div className="skeleton-summary-band">
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+      </div>
+      <div className="skeleton-content-grid">
+        <div>
+          <SkeletonCard className="skeleton-panel" />
+          <div className="skeleton-summary-band skeleton-sub-metrics">
+            <SkeletonMetric /><SkeletonMetric /><SkeletonMetric /><SkeletonMetric /><SkeletonMetric />
+          </div>
+        </div>
+        <div>
+          <SkeletonCard className="skeleton-panel" />
+          <SkeletonMetric className="skeleton-wide-metric" />
+        </div>
+      </div>
+      <div className="skeleton-quick-links">
+        {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="skeleton-quick-link" />)}
+      </div>
+    </div>
+  );
+}
+
+export function TenantSkeleton() {
+  return (
+    <div className="tenant-skeleton" aria-hidden="true">
+      <div className="skeleton-page-header">
+        <SkeletonText lines={2} className="skeleton-header-text" />
+        <Skeleton className="skeleton-header-action" />
+      </div>
+      <div className="skeleton-summary-band">
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+        <SkeletonMetric />
+      </div>
+      <div className="skeleton-content-grid">
+        <div>
+          <SkeletonCard className="skeleton-panel" />
+          <SkeletonTable rows={3} columns={5} />
+        </div>
+        <div>
+          <SkeletonCard className="skeleton-panel" />
+          <SkeletonTable rows={3} columns={4} />
+        </div>
+      </div>
+    </div>
+  );
+}

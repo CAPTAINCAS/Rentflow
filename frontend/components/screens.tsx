@@ -11,7 +11,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { buildTenantLedger } from "@/lib/ledger";
 import { useSession } from "@/components/app-shell";
 import { useAccountContext } from "@/components/account-context";
-import { EmptyState, ErrorState, Field, Loading, StatusPill } from "@/components/ui";
+import { EmptyState, ErrorState, Field, Loading, StatusPill, DashboardSkeleton, TenantSkeleton } from "@/components/ui";
 
 type ScreenKind = "dashboard" | "properties" | "units" | "tenants" | "leases" | "ledger" | "payments" | "review" | "reports" | "tenant" | "tenantPayments" | "maintenance" | "maintenanceDetail" | "maintenanceManage";
 type SelectSource = "properties" | "units" | "tenants";
@@ -113,7 +113,11 @@ function Table({ rows, columns, emptyTitle, emptyDetail, actions }: { rows: Json
   return <div className="table-wrap">{rows.length === 0 ? <EmptyState title={emptyTitle} detail={emptyDetail} /> : <table><thead><tr>{columns.map(column => <th key={column}>{labelOf(column)}</th>)}{actions && <th>Actions</th>}</tr></thead><tbody>{rows.map((row, index) => <tr key={stringValue(row.id) || String(index)}>{columns.map(column => <td key={column}>{renderValue(row, column)}</td>)}{actions && <td>{actions(row)}</td>}</tr>)}</tbody></table>}</div>;
 }
 function useList(key: string, endpoint: string, resourceKey: string, accountId?: string) {
-  return useQuery<JsonRecord[]>({ queryKey: [key, accountId], queryFn: async () => collection(await api(endpoint, {}, accountId), resourceKey) });
+  return useQuery<JsonRecord[]>({
+    queryKey: [key, accountId],
+    queryFn: async () => collection(await api(endpoint, {}, accountId), resourceKey),
+    staleTime: 60_000,
+  });
 }
 function QueryError({ error, retry }: { error: unknown; retry: () => void }) {
   return <ErrorState message={(error as Error)?.message || "The API could not return this information."} onRetry={retry} />;
@@ -126,8 +130,13 @@ function metricValue(source: JsonRecord, keys: string[]) { return firstValue(sou
 function Dashboard() {
   const { managedAccount } = useAccountContext();
   const accountId = managedAccount?.id;
-  const query = useQuery<JsonRecord>({ queryKey: ["dashboard", accountId], queryFn: () => api<JsonRecord>("/dashboard", {}, accountId) });
-  if (query.isPending) return <><Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." /><Loading label="Loading dashboard" /></>;
+  const now = useMemo(() => new Date().getTime(), []);
+  const query = useQuery<JsonRecord>({
+    queryKey: ["dashboard", accountId],
+    queryFn: () => api<JsonRecord>("/dashboard", {}, accountId),
+    staleTime: 60_000,
+  });
+  if (query.isPending) return <><Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." /><DashboardSkeleton /></>;
   if (query.isError) return <><Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." /><QueryError error={query.error} retry={() => query.refetch()} /></>;
   const data = query.data ?? {};
   const expected = metricValue(data, ["expected_this_month"]);
@@ -135,24 +144,416 @@ function Dashboard() {
   const rate = metricValue(data, ["collection_rate"]);
   const arrears = metricValue(data, ["arrears_total"]);
   const vacant = metricValue(data, ["vacant_units"]);
+  const totalProperties = metricValue(data, ["total_properties"]);
+  const totalUnits = metricValue(data, ["total_units"]);
+  const occupiedUnits = metricValue(data, ["occupied_units"]);
+  const activeTenants = metricValue(data, ["active_tenants"]);
   const recent = collection(firstValue(data, ["recent_payments"]), "payments");
+  const recentActivity = collection(firstValue(data, ["recent_activity"]), "activity");
+  const occupancyRate = totalUnits && occupiedUnits ? Math.round((Number(occupiedUnits) / Number(totalUnits)) * 100) : 0;
+  const collectionRateValue = rate === undefined ? null : Number(rate);
+  
   return <>
     <Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." action={<Link className="button button-primary" href="/payments/review">Review unmatched</Link>} />
-    <div className="summary-band">
-      <Metric label="Expected this month" value={formatMoney(expected)} />
-      <Metric label="Collected this month" value={formatMoney(collected)} note="Completed payments recorded this month" />
-      <Metric label="Collection rate" value={rate === undefined ? "—" : `${Number(rate).toFixed(0)}%`} />
-      <Metric label="Arrears total" value={formatMoney(arrears)} note={`${stringValue(vacant) || "0"} vacant units`} />
-    </div>
-    <div className="content-grid">
-      <div><div className="section-heading"><h2>Recent payments</h2><Link className="text-link" href="/payments">View payment history</Link></div>
-        <Panel title="Latest recorded transactions" aside={<span className="muted">Live API records</span>}>
-          <Table rows={recent} columns={["payment_date", "tenant_name", "unit_code", "amount", "status", "receipt_number"]} emptyTitle="No payments recorded" emptyDetail="Payments will appear here once recorded by the API." />
-        </Panel>
+    
+    {/* KPI Cards */}
+    <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
+      <div className="kpi-card primary">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Expected This Month</span>
+            <span className="kpi-value">{formatMoney(expected)}</span>
+          </div>
+          <div className="kpi-icon green" aria-hidden="true">💰</div>
+        </div>
+        <span className="kpi-note">Rent due this month</span>
       </div>
-      <aside><div className="section-heading"><h2>Work areas</h2></div><div className="quick-links">{[["/properties", "Manage properties"], ["/units", "Check unit occupancy"], ["/tenants", "Tenant directory"], ["/leases", "Lease register"], ["/ledger", "Invoice ledger and arrears"], ["/reports", "Download reports"]].map(([href, text]) => <Link className="quick-link" href={href} key={href}><span>{text}</span><span aria-hidden="true">→</span></Link>)}</div><p className="side-note" style={{ marginTop: 18 }}><strong>Keep the record clear.</strong><br />Payments without a safely matched unit stay in review where they can be assigned within your account.</p></aside>
+      <div className="kpi-card primary">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Collected This Month</span>
+            <span className="kpi-value">{formatMoney(collected)}</span>
+          </div>
+          <div className="kpi-icon green" aria-hidden="true">✅</div>
+        </div>
+        <span className="kpi-note">Completed payments recorded</span>
+      </div>
+      <div className="kpi-card warning">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Collection Rate</span>
+            <span className="kpi-value">{collectionRateValue === null ? "—" : `${collectionRateValue.toFixed(0)}%`}</span>
+          </div>
+          <div className="kpi-icon amber" aria-hidden="true">📊</div>
+        </div>
+        <span className="kpi-trend {collectionRateValue !== null && collectionRateValue >= 90 ? 'up' : collectionRateValue !== null && collectionRateValue < 70 ? 'down' : 'neutral'}">
+          {collectionRateValue !== null && collectionRateValue >= 90 ? '↑ Excellent' : collectionRateValue !== null && collectionRateValue < 70 ? '↓ Needs attention' : '→ On track'}
+        </span>
+      </div>
+      <div className="kpi-card danger">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Arrears Total</span>
+            <span className="kpi-value">{formatMoney(arrears)}</span>
+          </div>
+          <div className="kpi-icon rust" aria-hidden="true">⚠️</div>
+        </div>
+        <span className="kpi-note">{stringValue(vacant) || "0"} vacant units · {occupancyRate}% occupied</span>
+      </div>
+    </div>
+
+    {/* Secondary KPIs */}
+    <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
+      <div className="kpi-card info">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Properties</span>
+            <span className="kpi-value">{stringValue(totalProperties) || "0"}</span>
+          </div>
+          <div className="kpi-icon blue" aria-hidden="true">🏢</div>
+        </div>
+        <span className="kpi-note">Active properties</span>
+      </div>
+      <div className="kpi-card info">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Units</span>
+            <span className="kpi-value">{stringValue(totalUnits) || "0"}</span>
+          </div>
+          <div className="kpi-icon blue" aria-hidden="true">🚪</div>
+        </div>
+        <span className="kpi-note">{stringValue(occupiedUnits) || "0"} occupied</span>
+      </div>
+      <div className="kpi-card info">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Active Tenants</span>
+            <span className="kpi-value">{stringValue(activeTenants) || "0"}</span>
+          </div>
+          <div className="kpi-icon blue" aria-hidden="true">👥</div>
+        </div>
+        <span className="kpi-note">Currently leased</span>
+      </div>
+      <div className="kpi-card info">
+        <div className="kpi-header">
+          <div>
+            <span className="kpi-label">Occupancy</span>
+            <span className="kpi-value">{occupancyRate}%</span>
+          </div>
+          <div className="kpi-icon blue" aria-hidden="true">📈</div>
+        </div>
+        <span className="kpi-trend {occupancyRate >= 90 ? 'up' : occupancyRate < 70 ? 'down' : 'neutral'}">
+          {occupancyRate >= 90 ? '↑ Strong' : occupancyRate < 70 ? '↓ Low' : '→ Stable'}
+        </span>
+      </div>
+    </div>
+
+    <div className="content-grid">
+      <div>
+        {/* Collection Chart */}
+        <section className="chart-card">
+          <div className="chart-header">
+            <div>
+              <h2 className="chart-title">Rent Collection Trend</h2>
+              <p className="chart-subtitle">Monthly expected vs collected (last 6 months)</p>
+            </div>
+          </div>
+          <div className="chart-wrapper">
+            <CollectionChart data={firstValue(data, ["collection_trend"])} />
+          </div>
+          <div className="chart-legend">
+            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--green)"}}></span>Expected</div>
+            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--amber)"}}></span>Collected</div>
+            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--rust)"}}></span>Arrears</div>
+          </div>
+        </section>
+
+        {/* Recent Activity */}
+        <section className="activity-card">
+          <div className="activity-header">
+            <h2 className="activity-title">Recent Activity</h2>
+            <Link className="text-link" href="/payments">View all payments</Link>
+          </div>
+          <div className="activity-list">
+            {recent.length > 0 ? recent.slice(0, 5).map((payment, idx) => (
+              <div key={stringValue(payment.id) || idx} className="activity-item">
+                <div className="activity-icon payment" aria-hidden="true">💳</div>
+                <div className="activity-content">
+                  <div className="activity-main">Payment from {stringValue(payment.tenant_name) || "Unknown tenant"}</div>
+                  <div className="activity-meta">
+                    <span>{stringValue(payment.unit_code) || "—"}</span>
+                    <span>{formatDate(payment.payment_date)}</span>
+                    <span>{stringValue(payment.method) || "—"}</span>
+                  </div>
+                </div>
+                <div className="activity-amount">{formatMoney(payment.amount)}</div>
+              </div>
+            )) : recentActivity.length > 0 ? recentActivity.slice(0, 5).map((activity, idx) => (
+              <div key={stringValue(activity.id) || idx} className="activity-item">
+                <div className={`activity-icon ${stringValue(activity.type) || "payment"}`} aria-hidden="true">
+                  {stringValue(activity.type) === "maintenance" ? "🔧" : stringValue(activity.type) === "lease" ? "📄" : "👤"}
+                </div>
+                <div className="activity-content">
+                  <div className="activity-main">{stringValue(activity.description) || "Activity recorded"}</div>
+                  <div className="activity-meta">
+                    <span>{formatDate(activity.created_at)}</span>
+                  </div>
+                </div>
+              </div>
+            )) : (
+              <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
+                No recent activity recorded
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <aside>
+        {/* Quick Actions */}
+        <div className="section-heading" style={{ marginTop: 0 }}>
+          <h2>Quick Actions</h2>
+        </div>
+        <div className="quick-action-grid">
+          <Link className="quick-action" href="/properties">
+            <div className="quick-action-icon" aria-hidden="true">🏢</div>
+            <span className="quick-action-label">Add Property</span>
+            <span className="quick-action-hint">New building</span>
+          </Link>
+          <Link className="quick-action" href="/units">
+            <div className="quick-action-icon" aria-hidden="true">🚪</div>
+            <span className="quick-action-label">Add Unit</span>
+            <span className="quick-action-hint">New rental unit</span>
+          </Link>
+          <Link className="quick-action" href="/tenants">
+            <div className="quick-action-icon" aria-hidden="true">👤</div>
+            <span className="quick-action-label">Add Tenant</span>
+            <span className="quick-action-hint">New resident</span>
+          </Link>
+          <Link className="quick-action" href="/leases">
+            <div className="quick-action-icon" aria-hidden="true">📄</div>
+            <span className="quick-action-label">Create Lease</span>
+            <span className="quick-action-hint">New agreement</span>
+          </Link>
+          <Link className="quick-action" href="/payments">
+            <div className="quick-action-icon" aria-hidden="true">💰</div>
+            <span className="quick-action-label">Record Payment</span>
+            <span className="quick-action-hint">Manual entry</span>
+          </Link>
+          <Link className="quick-action" href="/maintenance">
+            <div className="quick-action-icon" aria-hidden="true">🔧</div>
+            <span className="quick-action-label">Maintenance</span>
+            <span className="quick-action-hint">Manage requests</span>
+          </Link>
+        </div>
+
+        {/* Upcoming Lease Expirations */}
+        <section className="activity-card">
+          <div className="activity-header">
+            <h2 className="activity-title">Lease Expirations</h2>
+            <Link className="text-link" href="/leases">View all leases</Link>
+          </div>
+          <div className="activity-list">
+            {(() => {
+              const leases = collection(firstValue(data, ["leases"]), "leases");
+              const expiring = leases
+                .filter(l => {
+                  const end = stringValue(l.end_date);
+                  if (!end) return false;
+                  const endDate = new Date(end);
+                  const now = new Date();
+                  const diff = (endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+                  return diff >= 0 && diff <= 60;
+                })
+                .sort((a, b) => new Date(stringValue(a.end_date)).getTime() - new Date(stringValue(b.end_date)).getTime())
+                .slice(0, 5);
+              return expiring.length > 0 ? expiring.map((lease, idx) => (
+                <div key={stringValue(lease.id) || idx} className="activity-item">
+                  <div className="activity-icon lease" aria-hidden="true">📄</div>
+                  <div className="activity-content">
+                    <div className="activity-main">{stringValue(lease.tenant_name) || "Unknown tenant"}</div>
+                    <div className="activity-meta">
+                      <span>{stringValue(lease.unit_code) || "—"}</span>
+                      <span>Expires {formatDate(lease.end_date)}</span>
+                    </div>
+                  </div>
+                  <div className="activity-amount" style={{ color: "var(--amber)" }}>{Math.ceil((new Date(stringValue(lease.end_date)).getTime() - now) / (1000 * 60 * 60 * 24))} days</div>
+                </div>
+              )) : (
+                <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
+                  No upcoming expirations
+                </div>
+              );
+            })()}
+          </div>
+        </section>
+
+        {/* Maintenance Alerts */}
+        <section className="activity-card">
+          <div className="activity-header">
+            <h2 className="activity-title">Maintenance</h2>
+            <Link className="text-link" href="/maintenance">View all</Link>
+          </div>
+          <div className="activity-list">
+            {(() => {
+              const maintenance = collection(firstValue(data, ["maintenance"]), "maintenance");
+              const pending = maintenance
+                .filter(m => stringValue(m.status) === "submitted" || stringValue(m.status) === "under_review")
+                .slice(0, 5);
+              return pending.length > 0 ? pending.map((req, idx) => (
+                <div key={stringValue(req.id) || idx} className="activity-item">
+                  <div className="activity-icon maintenance" aria-hidden="true">🔧</div>
+                  <div className="activity-content">
+                    <div className="activity-main">{stringValue(req.category) || "Maintenance request"}</div>
+                    <div className="activity-meta">
+                      <span>{stringValue(req.tenant_name) || "Unknown tenant"}</span>
+                      <span>{stringValue(req.unit_code) || "—"}</span>
+                      <span className="status status-warm">{stringValue(req.status) || "Pending"}</span>
+                    </div>
+                  </div>
+                </div>
+              )) : (
+                <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
+                  No pending maintenance
+                </div>
+              );
+            })()}
+          </div>
+        </section>
+      </aside>
     </div>
   </>;
+}
+
+// Simple SVG-based chart component
+function CollectionChart({ data }: { data: unknown }) {
+  const points = Array.isArray(data) ? data : [];
+  if (points.length === 0) {
+    return (
+      <div className="chart-svg" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}>
+        No trend data available
+      </div>
+    );
+  }
+  
+  const width = "100%";
+  const height = 280;
+  const padding = { top: 20, right: 20, bottom: 40, left: 60 };
+  const chartWidth = width === "100%" ? 800 : Number(width); // fallback for calculations
+  const chartHeight = height - padding.top - padding.bottom;
+  
+  // Find min/max values
+  const allValues = points.flatMap(p => [
+    Number(p.expected) || 0,
+    Number(p.collected) || 0,
+    Number(p.arrears) || 0
+  ]);
+  const maxValue = Math.max(...allValues, 1);
+  const minValue = 0;
+  
+  const xStep = chartWidth / Math.max(points.length - 1, 1);
+  
+  const getY = (value: number) => padding.top + chartHeight - ((value - minValue) / (maxValue - minValue)) * chartHeight;
+  const getX = (index: number) => padding.left + index * xStep;
+  
+  return (
+    <svg className="chart-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ width: "100%", height: "100%" }}>
+      <defs>
+        <linearGradient id="expectedGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--green)" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="var(--green)" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="collectedGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--amber)" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="var(--amber)" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="arrearsGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--rust)" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="var(--rust)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      
+      {/* Grid lines */}
+      <g stroke="var(--line)" strokeWidth="0.5">
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio, i) => (
+          <line key={i} x1={padding.left} y1={padding.top + chartHeight * ratio} x2={padding.left + chartWidth} y2={padding.top + chartHeight * ratio} />
+        ))}
+        {points.map((_, i) => (
+          <line key={`v${i}`} x1={getX(i)} y1={padding.top} x2={getX(i)} y2={padding.top + chartHeight} />
+        ))}
+      </g>
+      
+      {/* Y-axis labels */}
+      <g fontSize="10" fill="var(--muted)" textAnchor="end">
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio, i) => (
+          <text key={i} x={padding.left - 8} y={padding.top + chartHeight * (1 - ratio) + 4} dominantBaseline="middle">
+            {Math.round(maxValue * (1 - ratio)).toLocaleString()}
+          </text>
+        ))}
+      </g>
+      
+      {/* X-axis labels */}
+      <g fontSize="10" fill="var(--muted)" textAnchor="middle">
+        {points.map((p, i) => (
+          <text key={i} x={getX(i)} y={padding.top + chartHeight + 20} dominantBaseline="hanging">
+            {stringValue(p.month) || `M${i + 1}`}
+          </text>
+        ))}
+      </g>
+      
+      {/* Areas */}
+      <path
+        d={`${points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.expected) || 0)}`).join(" ")} L ${getX(points.length - 1)} ${padding.top + chartHeight} L ${padding.left} ${padding.top + chartHeight} Z`}
+        fill="url(#expectedGradient)"
+        stroke="none"
+      />
+      <path
+        d={`${points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.collected) || 0)}`).join(" ")} L ${getX(points.length - 1)} ${padding.top + chartHeight} L ${padding.left} ${padding.top + chartHeight} Z`}
+        fill="url(#collectedGradient)"
+        stroke="none"
+      />
+      <path
+        d={`${points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.arrears) || 0)}`).join(" ")} L ${getX(points.length - 1)} ${padding.top + chartHeight} L ${padding.left} ${padding.top + chartHeight} Z`}
+        fill="url(#arrearsGradient)"
+        stroke="none"
+      />
+      
+      {/* Lines */}
+      <path
+        d={points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.expected) || 0)}`).join(" ")}
+        stroke="var(--green)"
+        strokeWidth="2"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.collected) || 0)}`).join(" ")}
+        stroke="var(--amber)"
+        strokeWidth="2"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={points.map((p, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(Number(p.arrears) || 0)}`).join(" ")}
+        stroke="var(--rust)"
+        strokeWidth="2"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      
+      {/* Points */}
+      {points.map((p, i) => (
+        <g key={i}>
+          <circle cx={getX(i)} cy={getY(Number(p.expected) || 0)} r="4" fill="var(--green)" stroke="var(--white)" strokeWidth="2" />
+          <circle cx={getX(i)} cy={getY(Number(p.collected) || 0)} r="4" fill="var(--amber)" stroke="var(--white)" strokeWidth="2" />
+          <circle cx={getX(i)} cy={getY(Number(p.arrears) || 0)} r="4" fill="var(--rust)" stroke="var(--white)" strokeWidth="2" />
+        </g>
+      ))}
+    </svg>
+  );
 }
 
 function formOptions(accountId?: string): Promise<FormOptions> {
@@ -330,7 +731,11 @@ function Reports() {
 function TenantHome({ paymentsOnly = false }: { paymentsOnly?: boolean }) {
   const invoices = useList("invoices", "/invoices", "invoices");
   const payments = useList("payments", "/payments", "payments");
-  const dashboard = useQuery({ queryKey: ["tenant-dashboard"], queryFn: () => api("/dashboard") });
+  const dashboard = useQuery({
+    queryKey: ["tenant-dashboard"],
+    queryFn: () => api("/dashboard"),
+    staleTime: 60_000,
+  });
   const dash = asRecord(dashboard.data);
   const client = useQueryClient();
   const [form, setForm] = useState(false);
@@ -348,17 +753,120 @@ function TenantHome({ paymentsOnly = false }: { paymentsOnly?: boolean }) {
     return sum + (Number.isFinite(value) ? Math.max(0, value) : 0);
   }, 0);
   const payableInvoices = (invoices.data ?? []).filter(invoice => Number(rowValue(invoice, "balance") ?? (Number(invoice.amount ?? 0) - Number(invoice.paid_amount ?? 0))) > 0);
+  
+  // Handle error states first
+  if (dashboard.isError) return <><Header eyebrow="TENANT ACCOUNT" title={paymentsOnly ? "Your payments" : "Your rent account"} description={paymentsOnly ? "Your own payment history and receipts." : "Your balance, invoices and payment activity."} /><QueryError error={dashboard.error} retry={() => dashboard.refetch()} /></>;
+  if (invoices.isError) return <><Header eyebrow="TENANT ACCOUNT" title={paymentsOnly ? "Your payments" : "Your rent account"} description={paymentsOnly ? "Your own payment history and receipts." : "Your balance, invoices and payment activity."} /><QueryError error={invoices.error} retry={() => invoices.refetch()} /></>;
+  if (payments.isError) return <><Header eyebrow="TENANT ACCOUNT" title={paymentsOnly ? "Your payments" : "Your rent account"} description={paymentsOnly ? "Your own payment history and receipts." : "Your balance, invoices and payment activity."} /><QueryError error={payments.error} retry={() => payments.refetch()} /></>;
+  
+  // Show skeleton while loading
+  if (dashboard.isPending || invoices.isPending || payments.isPending) {
+    return <TenantSkeleton />;
+  }
+  
+  const rentAmount = dash?.rent_amount != null ? formatMoney(Number(dash.rent_amount)) : "—";
+  const leaseStatus = stringValue(dash?.lease_status) || "—";
+  const leaseEnd = dash?.lease_end ? `Expires ${stringValue(dash.lease_end)}` : "";
+  const maintenancePending = dash?.maintenance ? String((dash.maintenance as { pending?: number }).pending ?? 0) : "0";
+  
   return <>
-    <Header eyebrow="TENANT ACCOUNT" title={paymentsOnly ? "Your payments" : "Your rent account"} description={paymentsOnly ? "Your own payment history and receipts." : "Your balance, invoices and payment activity."} action={<button className="button button-primary" onClick={() => { setMessage(""); setForm(value => !value); }}>Pay by M-Pesa</button>} />
-    {!paymentsOnly && <Panel title="Your tenancy" aside={<span className="muted">Live API records</span>}>
-      {dashboard.isPending ? <Loading label="Loading tenancy" /> : dashboard.isError ? <QueryError error={dashboard.error} retry={() => dashboard.refetch()} /> : <div className="summary-band">
-        <Metric label="Property" value={stringValue(dash?.property_name) || "—"} note={stringValue(dash?.property_address)} />
-        <Metric label="Unit" value={stringValue(dash?.unit_code) || "—"} />
-        <Metric label="Monthly rent" value={dash?.rent_amount != null ? formatMoney(Number(dash.rent_amount)) : "—"} />
-        <Metric label="Lease status" value={stringValue(dash?.lease_status) || "—"} note={dash?.lease_end ? `Expires ${stringValue(dash.lease_end)}` : ""} />
-      </div>}
-    </Panel>}
-    {!paymentsOnly && <div className="summary-band"><Metric label="Outstanding balance" value={invoices.isError ? "—" : formatMoney(outstanding)} note="Calculated from your invoice balances" /><Metric label="Invoices" value={invoices.data ? String(invoices.data.length) : "—"} /><Metric label="Payments recorded" value={payments.data ? String(payments.data.length) : "—"} /><Metric label="Maintenance" value={dash?.maintenance ? String((dash.maintenance as { pending?: number }).pending ?? 0) : "—"} note="Pending requests" /></div>}
+    <Header eyebrow="TENANT ACCOUNT" title={paymentsOnly ? "Your payments" : "Your rent account"} description={paymentsOnly ? "Your own payment history and receipts." : "Your balance, invoices and payment activity."} action={!paymentsOnly && <button className="button button-primary" onClick={() => { setMessage(""); setForm(value => !value); }}>Pay by M-Pesa</button>} />
+    
+    {!paymentsOnly && (
+      <>
+        {/* Balance Card */}
+        <div className="tenant-balance-card">
+          <div className="tenant-balance-header">
+            <span className="tenant-balance-label">Outstanding Balance</span>
+          </div>
+          <div className="tenant-balance-value">{formatMoney(outstanding)}</div>
+          <div className="tenant-balance-meta">
+            <div className="tenant-balance-meta-item">
+              <span className="tenant-balance-meta-label">Monthly Rent</span>
+              <span className="tenant-balance-meta-value">{rentAmount}</span>
+            </div>
+            <div className="tenant-balance-meta-item">
+              <span className="tenant-balance-meta-label">Lease Status</span>
+              <span className="tenant-balance-meta-value">{leaseStatus}</span>
+            </div>
+            <div className="tenant-balance-meta-item">
+              <span className="tenant-balance-meta-label">Pending Maintenance</span>
+              <span className="tenant-balance-meta-value">{maintenancePending}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Property & Unit Info */}
+        <section className="tenant-property-card">
+          <div className="tenant-property-header">
+            <h2 className="tenant-property-title">Your Tenancy</h2>
+          </div>
+          <div className="tenant-property-grid">
+            <div className="tenant-property-item">
+              <span className="tenant-property-item-label">Property</span>
+              <span className="tenant-property-item-value">{stringValue(dash?.property_name) || "—"}</span>
+            </div>
+            <div className="tenant-property-item">
+              <span className="tenant-property-item-label">Address</span>
+              <span className="tenant-property-item-value">{stringValue(dash?.property_address) || "—"}</span>
+            </div>
+            <div className="tenant-property-item">
+              <span className="tenant-property-item-label">Unit</span>
+              <span className="tenant-property-item-value">{stringValue(dash?.unit_code) || "—"}</span>
+            </div>
+            <div className="tenant-property-item">
+              <span className="tenant-property-item-label">Lease</span>
+              <span className="tenant-property-item-value">{leaseStatus} {leaseEnd && `· ${leaseEnd}`}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Quick Stats */}
+        <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
+          <div className="kpi-card info">
+            <div className="kpi-header">
+              <div>
+                <span className="kpi-label">Invoices</span>
+                <span className="kpi-value">{invoices.data ? String(invoices.data.length) : "0"}</span>
+              </div>
+              <div className="kpi-icon blue" aria-hidden="true">📄</div>
+            </div>
+            <span className="kpi-note">Total invoices</span>
+          </div>
+          <div className="kpi-card primary">
+            <div className="kpi-header">
+              <div>
+                <span className="kpi-label">Payments Made</span>
+                <span className="kpi-value">{payments.data ? String(payments.data.length) : "0"}</span>
+              </div>
+              <div className="kpi-icon green" aria-hidden="true">✅</div>
+            </div>
+            <span className="kpi-note">Completed payments</span>
+          </div>
+          <div className="kpi-card warning">
+            <div className="kpi-header">
+              <div>
+                <span className="kpi-label">Maintenance</span>
+                <span className="kpi-value">{maintenancePending}</span>
+              </div>
+              <div className="kpi-icon amber" aria-hidden="true">🔧</div>
+            </div>
+            <span className="kpi-note">Pending requests</span>
+          </div>
+          <div className="kpi-card info">
+            <div className="kpi-header">
+              <div>
+                <span className="kpi-label">Payment History</span>
+                <span className="kpi-value">{payments.data ? String(payments.data.length) : "0"}</span>
+              </div>
+              <div className="kpi-icon blue" aria-hidden="true">📋</div>
+            </div>
+            <span className="kpi-note">View all records</span>
+          </div>
+        </div>
+      </>
+    )}
+
     {message && <div className={`notice ${stk.isError ? "notice-error" : "notice-success"}`} role="status">{message}</div>}
     {form && <Panel title="M-Pesa payment request" aside={<button className="text-button" onClick={() => setForm(false)}>Close</button>}>
       <form className="inline-form" onSubmit={event => { event.preventDefault(); stk.mutate(); }}>
@@ -366,12 +874,27 @@ function TenantHome({ paymentsOnly = false }: { paymentsOnly?: boolean }) {
           <Field label="Amount (KES)" hint="Whole shillings only. Any overpayment is carried as account credit."><input type="number" required min="1" step="1" value={amount} onChange={event => setAmount(event.target.value)} /></Field>
           <Field label="Invoice"><select required value={invoiceId} onChange={event => setInvoiceId(event.target.value)}><option value="">Choose an open invoice</option>{payableInvoices.map(invoice => <option key={stringValue(invoice.id)} value={stringValue(invoice.id)}>{stringValue(invoice.period) || stringValue(invoice.id)} · balance {formatMoney(rowValue(invoice, "balance") ?? (Number(invoice.amount ?? 0) - Number(invoice.paid_amount ?? 0)))}</option>)}</select></Field>
         </div>
-        {invoices.isError && <QueryError error={invoices.error} retry={() => invoices.refetch()} />}
-        <div className="form-actions"><button className="button button-primary" disabled={stk.isPending || invoices.isPending || payableInvoices.length === 0 || !invoiceId}>{stk.isPending ? "Sending request…" : "Request M-Pesa payment"}</button></div>
+        <div className="form-actions"><button className="button button-primary" disabled={stk.isPending || payableInvoices.length === 0 || !invoiceId}>{stk.isPending ? "Sending request…" : "Request M-Pesa payment"}</button></div>
       </form>
     </Panel>}
-    <div className="content-grid"><div><Panel title={paymentsOnly ? "Payment history" : "Invoices & balances"}>{paymentsOnly ? (payments.isPending ? <Loading label="Loading your payments" /> : payments.isError ? <QueryError error={payments.error} retry={() => payments.refetch()} /> : <Table rows={payments.data ?? []} columns={["payment_date", "amount", "method", "receipt_number", "status"]} emptyTitle="No payments recorded" emptyDetail="Your receipts and payment records will appear here when available." />) : (invoices.isPending ? <Loading label="Loading your invoices" /> : invoices.isError ? <QueryError error={invoices.error} retry={() => invoices.refetch()} /> : <Table rows={invoices.data ?? []} columns={["period", "due_date", "amount", "paid_amount", "balance", "status"]} emptyTitle="No invoices available" emptyDetail="Your invoice history will appear here when available from the API." />)}</Panel></div>
-      {!paymentsOnly && <div><Panel title="Recent payments">{payments.isPending ? <Loading label="Loading your history" /> : payments.isError ? <QueryError error={payments.error} retry={() => payments.refetch()} /> : <Table rows={(payments.data ?? []).slice(0, 5)} columns={["payment_date", "amount", "receipt_number", "status"]} emptyTitle="No payment history" emptyDetail="Completed payments and receipts will show here." />}<div style={{ padding: "0 18px 17px" }}><Link className="text-link" href="/tenant/payments">Full payment history →</Link></div></Panel></div>}
+    <div className="content-grid">
+      <div>
+        <Panel title={paymentsOnly ? "Payment history" : "Invoices & balances"}>
+          {paymentsOnly ? (
+            <Table rows={payments.data ?? []} columns={["payment_date", "amount", "method", "receipt_number", "status"]} emptyTitle="No payments recorded" emptyDetail="Your receipts and payment records will appear here when available." />
+          ) : (
+            <Table rows={invoices.data ?? []} columns={["period", "due_date", "amount", "paid_amount", "balance", "status"]} emptyTitle="No invoices available" emptyDetail="Your invoice history will appear here when available from the API." />
+          )}
+        </Panel>
+      </div>
+      {!paymentsOnly && (
+        <div>
+          <Panel title="Recent payments">
+            <Table rows={(payments.data ?? []).slice(0, 5)} columns={["payment_date", "amount", "receipt_number", "status"]} emptyTitle="No payment history" emptyDetail="Completed payments and receipts will show here." />
+            <div style={{ padding: "0 18px 17px" }}><Link className="text-link" href="/tenant/payments">Full payment history →</Link></div>
+          </Panel>
+        </div>
+      )}
     </div>
   </>;
 }

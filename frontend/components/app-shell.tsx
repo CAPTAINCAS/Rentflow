@@ -46,6 +46,8 @@ export function useSession() {
       }
     },
     retry: (count, error) => (error as { status?: number }).status === 401 ? false : count < 1,
+    staleTime: 5 * 60_000, // 5 minutes - session doesn't change often
+    gcTime: 10 * 60_000, // 10 minutes
   });
 }
 
