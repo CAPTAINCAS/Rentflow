@@ -795,13 +795,19 @@ func (s *Server) convertToSuperAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Audit log (non-fatal: conversion succeeds even if audit table is missing)
-	_, auditErr := tx.Exec(r.Context(),
-		`INSERT INTO audit_logs(actor_id, actor_role, actor_email, action, resource_type, resource_id, metadata)
-		 VALUES($1, 'super_admin', $2, 'convert_to_super_admin', 'user', $1, $3)`,
-		userID, email, fmt.Sprintf(`{"previous_role": "%s", "previous_account_id": "%s"}`, currentRole, currentAccountID))
-	if auditErr != nil {
-		s.Log.Warn("super_admin conversion audit log write failed (non-fatal)", "error", auditErr)
+	// Audit log (non-fatal: use savepoint so failure doesn't abort main transaction)
+	_, auditErr := tx.Exec(r.Context(), `SAVEPOINT audit_log_sp`)
+	if auditErr == nil {
+		_, auditErr = tx.Exec(r.Context(),
+			`INSERT INTO audit_logs(actor_id, actor_role, actor_email, action, resource_type, resource_id, metadata)
+			 VALUES($1, 'super_admin', $2, 'convert_to_super_admin', 'user', $1, $3)`,
+			userID, email, fmt.Sprintf(`{"previous_role": "%s", "previous_account_id": "%s"}`, currentRole, currentAccountID))
+		if auditErr != nil {
+			_, _ = tx.Exec(r.Context(), `ROLLBACK TO SAVEPOINT audit_log_sp`)
+			s.Log.Warn("super_admin conversion audit log write failed (non-fatal)", "error", auditErr)
+		} else {
+			_, _ = tx.Exec(r.Context(), `RELEASE SAVEPOINT audit_log_sp`)
+		}
 	}
 
 	if err = tx.Commit(r.Context()); err != nil {
