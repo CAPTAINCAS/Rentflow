@@ -779,9 +779,9 @@ func (s *Server) convertToSuperAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Convert: update role, clear account_id, set new password hash
+	// Convert: update role, clear account_id and tenant_id, set new password hash
 	_, err = tx.Exec(r.Context(),
-		`UPDATE users SET role='super_admin', account_id=NULL, password_hash=$1 WHERE id=$2`,
+		`UPDATE users SET role='super_admin', account_id=NULL, tenant_id=NULL, password_hash=$1 WHERE id=$2`,
 		string(hash), userID)
 	if err != nil {
 		writeErr(w, 500, "internal", "failed to convert user to super_admin")
