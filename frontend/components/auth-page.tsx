@@ -69,7 +69,7 @@ const config: Record<Mode, {
   },
 };
 
-const AUTH_BG_IMAGE = "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1920&q=80";
+const AUTH_BG_IMAGE = "/images/rentflow-apartments.svg";
 
 export function AuthPage({ mode }: { mode: Mode }) {
   const router = useRouter();

@@ -11,6 +11,15 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_API_BASE_URL: apiBase,
     NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL ?? "",
   },
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "images.unsplash.com",
+        pathname: "/**",
+      },
+    ],
+  },
   async rewrites() {
     // Same-origin proxy: /api/v1/* → Render backend
     // Keeps session cookies first-party (browser sees Vercel domain)
