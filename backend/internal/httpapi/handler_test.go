@@ -80,7 +80,7 @@ func TestProxyWebForwardsPageRequests(t *testing.T) {
 // agent accounts (agents must be invited by a landlord).
 func TestRegisterRejectsAgentRole(t *testing.T) {
 	server := &Server{C: config.Config{Env: "test", JWTSecret: "test-secret-key-at-least-32-chars"}, Log: testLogger()}
-	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","role":"agent"}`)
+	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","confirm":"password1234","role":"agent"}`)
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", body)
 	req.Header.Set("Content-Type", "application/json")
@@ -98,7 +98,7 @@ func TestRegisterRejectsAgentRole(t *testing.T) {
 // tenant accounts (tenants are linked through the landlord workflow).
 func TestRegisterRejectsTenantRole(t *testing.T) {
 	server := &Server{C: config.Config{Env: "test", JWTSecret: "test-secret-key-at-least-32-chars"}, Log: testLogger()}
-	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","role":"tenant"}`)
+	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","confirm":"password1234","role":"tenant"}`)
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", body)
 	req.Header.Set("Content-Type", "application/json")
@@ -116,7 +116,7 @@ func TestRegisterRejectsTenantRole(t *testing.T) {
 // create super_admin accounts (super_admin is bootstrap-only).
 func TestRegisterRejectsSuperAdminRole(t *testing.T) {
 	server := &Server{C: config.Config{Env: "test", JWTSecret: "test-secret-key-at-least-32-chars"}, Log: testLogger()}
-	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","role":"super_admin"}`)
+	body := strings.NewReader(`{"name":"Test","email":"test@example.com","password":"password1234","confirm":"password1234","role":"super_admin"}`)
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", body)
 	req.Header.Set("Content-Type", "application/json")
@@ -298,7 +298,7 @@ func TestManagerRejectsSuspendedAccount(t *testing.T) {
 // This is a documentation test confirming the security boundary.
 func TestRegisterRejectsSuperAdminViaPublicRoute(t *testing.T) {
 	server := &Server{C: config.Config{Env: "test", JWTSecret: "test-secret-key-at-least-32-chars"}, Log: testLogger()}
-	body := strings.NewReader(`{"name":"Admin","email":"admin@example.com","password":"secure-password-at-least-32-chars","role":"super_admin"}`)
+	body := strings.NewReader(`{"name":"Admin","email":"admin@example.com","password":"secure-password-at-least-32-chars","confirm":"secure-password-at-least-32-chars","role":"super_admin"}`)
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", body)
 	req.Header.Set("Content-Type", "application/json")

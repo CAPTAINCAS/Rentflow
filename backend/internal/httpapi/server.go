@@ -462,9 +462,13 @@ func validID(v string) bool {
 
 // Authentication
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name, Email, Phone, Password, Role string }
+	var in struct{ Name, Email, Phone, Password, Confirm, Role string }
 	if decode(r, &in) != nil || strings.TrimSpace(in.Name) == "" || !strings.Contains(in.Email, "@") || validatePassword(in.Password) != nil {
-		writeErr(w, 400, "invalid_request", "name, valid email, and password of at least 10 characters are required")
+		writeErr(w, 400, "invalid_request", "name, valid email, and password of at least 12 characters are required")
+		return
+	}
+	if in.Password != in.Confirm {
+		writeErr(w, 400, "invalid_request", "passwords do not match")
 		return
 	}
 	role := in.Role
@@ -546,7 +550,13 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, p Principa
 		return
 	}
 	csrfToken := s.setCookies(w, access, refresh)
-	writeData(w, 200, map[string]any{"user": map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": p.Role, "accountId": p.AccountID, "tenantId": p.TenantID}, "expiresIn": int(s.C.AccessTTL.Seconds()), "csrfToken": csrfToken})
+	writeData(w, 200, map[string]any{
+		"user":         map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": p.Role, "accountId": p.AccountID, "tenantId": p.TenantID},
+		"expiresIn":    int(s.C.AccessTTL.Seconds()),
+		"csrfToken":    csrfToken,
+		"accessToken":  access,
+		"refreshToken": refresh,
+	})
 }
 func cookieSameSite(secure bool) http.SameSite {
 	if secure {
@@ -683,10 +693,14 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		unsafe := r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodDelete
 		callback := strings.HasSuffix(r.URL.Path, "/mpesa/stk-callback") || strings.HasSuffix(r.URL.Path, "/mpesa/c2b-validation") || strings.HasSuffix(r.URL.Path, "/mpesa/c2b-confirmation")
+		// Exempt authentication endpoints from CSRF checks - they establish sessions
+		// and are called without existing credentials. CSRF protection applies to
+		// authenticated mutations after a session is established.
+		authEndpoint := strings.HasPrefix(r.URL.Path, "/api/v1/auth/")
 		_, accessErr := r.Cookie("rf_access")
 		_, refreshErr := r.Cookie("rf_refresh")
 		hasCookieSession := accessErr == nil || refreshErr == nil
-		if unsafe && !callback && r.Header.Get("Authorization") == "" && hasCookieSession {
+		if unsafe && !callback && !authEndpoint && r.Header.Get("Authorization") == "" && hasCookieSession {
 			cookie, err := r.Cookie("rf_csrf")
 			// Only enforce CSRF if the rf_csrf cookie is present.
 			// If the cookie is absent (e.g., blocked by Safari ITP), skip CSRF check

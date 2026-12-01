@@ -29,19 +29,25 @@ export function apiUrl(path: string): string {
 }
 
 let storedCsrfToken: string | null = null;
+let storedAccessToken: string | null = null;
+let storedRefreshToken: string | null = null;
 
-function loadCsrfTokenFromStorage(): void {
+function loadTokensFromStorage(): void {
   if (typeof window === "undefined") return;
   try {
-    const token = localStorage.getItem("rf_csrf_token");
-    if (token) storedCsrfToken = token;
+    const csrf = localStorage.getItem("rf_csrf_token");
+    if (csrf) storedCsrfToken = csrf;
+    const access = localStorage.getItem("rf_access_token");
+    if (access) storedAccessToken = access;
+    const refresh = localStorage.getItem("rf_refresh_token");
+    if (refresh) storedRefreshToken = refresh;
   } catch {
     // localStorage not available
   }
 }
 
 if (typeof window !== "undefined") {
-  loadCsrfTokenFromStorage();
+  loadTokensFromStorage();
 }
 
 export function setCsrfToken(token: string | null) {
@@ -53,6 +59,38 @@ export function setCsrfToken(token: string | null) {
   } catch {
     // localStorage not available
   }
+}
+
+export function setAccessToken(token: string | null) {
+  storedAccessToken = token;
+  if (typeof window === "undefined") return;
+  try {
+    if (token) localStorage.setItem("rf_access_token", token);
+    else localStorage.removeItem("rf_access_token");
+  } catch {
+    // localStorage not available
+  }
+}
+
+export function setRefreshToken(token: string | null) {
+  storedRefreshToken = token;
+  if (typeof window === "undefined") return;
+  try {
+    if (token) localStorage.setItem("rf_refresh_token", token);
+    else localStorage.removeItem("rf_refresh_token");
+  } catch {
+    // localStorage not available
+  }
+}
+
+export function getRefreshToken(): string | null {
+  return storedRefreshToken;
+}
+
+export function clearTokens() {
+  setCsrfToken(null);
+  setAccessToken(null);
+  setRefreshToken(null);
 }
 
 function csrfCookie(): string | null {
@@ -67,22 +105,39 @@ function csrfCookie(): string | null {
 /**
  * Core API call with optional account_id injection for Super Admin account management.
  * If accountId is provided, it's appended as a query parameter.
+ *
+ * Authentication strategy:
+ * - If access token is available (from login/register/refresh response), use Authorization header
+ * - Otherwise fall back to cookie-based auth with CSRF token
+ * - This supports both same-origin (cookies) and cross-origin (tokens) deployments
  */
 export async function api<T = unknown>(path: string, init: RequestInit = {}, accountId?: string): Promise<T> {
   const headers = new Headers(init.headers);
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   headers.set("Accept", "application/json");
+
+  // Use token-based auth if available (cross-origin friendly)
+  // Otherwise fall back to cookie-based auth with CSRF
   const method = (init.method ?? "GET").toUpperCase();
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+  const isAuthEndpoint = path.startsWith("/auth/");
+  const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+
+  if (storedAccessToken && !isAuthEndpoint) {
+    // Use Bearer token for authenticated requests (except auth endpoints which use cookies/body)
+    headers.set("Authorization", `Bearer ${storedAccessToken}`);
+  } else if (isMutation) {
+    // Cookie-based auth with CSRF for mutations when no token
     const token = csrfCookie();
     if (token) headers.set("X-CSRF-Token", token);
   }
+
   let fullPath = path;
   if (accountId) {
     const separator = fullPath.includes("?") ? "&" : "?";
     fullPath = `${fullPath}${separator}account_id=${accountId}`;
   }
+
   const response = await fetch(apiUrl(fullPath), { ...init, headers, credentials: "include", cache: "no-store" });
   const contentType = response.headers.get("content-type") ?? "";
   let body: unknown = null;
@@ -91,32 +146,78 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}, acc
       ? await response.json().catch(() => null)
       : await response.text().catch(() => "");
   }
+
   if (!response.ok) {
     const record = asRecord(body);
     const error = asRecord(record?.error);
     const code = stringValue(error?.code);
     const message = stringValue(error?.message ?? record?.message ?? record?.error) || `Request failed (${response.status})`;
-    // If CSRF token mismatch, clear stored token and retry once
-    if (response.status === 403 && code === "csrf_failed") {
-      setCsrfToken(null);
-      // Retry once with fresh token (will be empty, so no X-CSRF-Token header)
-      const retryResponse = await fetch(apiUrl(fullPath), { ...init, headers, credentials: "include", cache: "no-store" });
-      if (retryResponse.ok) {
-        const retryContentType = retryResponse.headers.get("content-type") ?? "";
-        let retryBody: unknown = null;
-        if (retryResponse.status !== 204) {
-          retryBody = retryContentType.includes("json")
-            ? await retryResponse.json().catch(() => null)
-            : await retryResponse.text().catch(() => "");
+
+    // If 401 and we have a refresh token, try to refresh and retry once
+    if (response.status === 401 && storedRefreshToken && !isAuthEndpoint) {
+      try {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+          // Retry with new access token
+          headers.set("Authorization", `Bearer ${storedAccessToken!}`);
+          const retryResponse = await fetch(apiUrl(fullPath), { ...init, headers, credentials: "include", cache: "no-store" });
+          const retryContentType = retryResponse.headers.get("content-type") ?? "";
+          let retryBody: unknown = null;
+          if (retryResponse.status !== 204) {
+            retryBody = retryContentType.includes("json")
+              ? await retryResponse.json().catch(() => null)
+              : await retryResponse.text().catch(() => "");
+          }
+          if (retryResponse.ok) {
+            const retryRecord = asRecord(retryBody);
+            return (retryRecord && Object.prototype.hasOwnProperty.call(retryRecord, "data") ? retryRecord.data : retryBody) as T;
+          }
+          // If retry also fails, fall through to throw original error
         }
-        const retryRecord = asRecord(retryBody);
-        return (retryRecord && Object.prototype.hasOwnProperty.call(retryRecord, "data") ? retryRecord.data : retryBody) as T;
+      } catch {
+        // Refresh failed, fall through to throw original error
       }
     }
+
     throw new ApiError(message, response.status, body);
   }
+
   const record = asRecord(body);
   return (record && Object.prototype.hasOwnProperty.call(record, "data") ? record.data : body) as T;
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (!storedRefreshToken) return false;
+  try {
+    const response = await fetch(apiUrl("/auth/refresh"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ refreshToken: storedRefreshToken }),
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      clearTokens();
+      return false;
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    let body: unknown = null;
+    if (response.status !== 204) {
+      body = contentType.includes("json")
+        ? await response.json().catch(() => null)
+        : await response.text().catch(() => "");
+    }
+    const record = asRecord(body);
+    const data = record && Object.prototype.hasOwnProperty.call(record, "data") ? record.data : body;
+    const dataRecord = asRecord(data);
+    if (dataRecord?.accessToken) setAccessToken(String(dataRecord.accessToken));
+    if (dataRecord?.refreshToken) setRefreshToken(String(dataRecord.refreshToken));
+    if (dataRecord?.csrfToken) setCsrfToken(String(dataRecord.csrfToken));
+    return true;
+  } catch {
+    clearTokens();
+    return false;
+  }
 }
 
 export function asRecord(value: unknown): JsonRecord | null {
