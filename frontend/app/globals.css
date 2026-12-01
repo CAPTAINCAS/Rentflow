@@ -4873,3 +4873,53 @@ tr:hover td {
     padding: 60px 24px 32px;
   }
 }
+
+.rf-home { font-family: system-ui, sans-serif; color: #19251f; }
+.rf-container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+.rf-nav { background: #fffefa; border-bottom: 1px solid #dcded5; }
+.rf-nav-inner { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; gap: 16px; }
+.rf-brand { font-weight: 700; color: #174d3d; text-decoration: none; }
+.rf-nav-links { display: flex; gap: 16px; }
+.rf-nav-links a { color: #19251f; text-decoration: none; font-size: 14px; }
+.rf-nav-actions { display: flex; gap: 8px; }
+.rf-btn { padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 14px; display: inline-block; }
+.rf-btn-primary { background: #174d3d; color: #fff; }
+.rf-btn-ghost { color: #174d3d; }
+.rf-btn-outline { border: 1px solid #fff; color: #fff; background: transparent; }
+.rf-hero { position: relative; height: 460px; overflow: hidden; }
+.rf-hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.rf-hero-overlay { position: absolute; inset: 0; background: rgba(18,58,47,0.6); }
+.rf-hero-inner { position: relative; z-index: 1; padding-top: 80px; max-width: 650px; }
+.rf-eyebrow { color: #fff; font-size: 12px; letter-spacing: 1px; }
+.rf-hero-title { color: #fff; font-size: 56px; line-height: 1.1; margin: 12px 0; }
+.rf-hero-desc { color: #fff; max-width: 550px; }
+.rf-hero-actions { display: flex; gap: 12px; margin-top: 20px; }
+.rf-section { padding: 64px 0; }
+.rf-section-alt { background: #f6f4ee; }
+.rf-section-title { font-size: 28px; margin-bottom: 8px; }
+.rf-section-sub { color: #69716a; margin-bottom: 24px; }
+.rf-grid { display: grid; gap: 20px; }
+.rf-grid-3 { grid-template-columns: repeat(3, 1fr); }
+.rf-grid-4 { grid-template-columns: repeat(4, 1fr); }
+.rf-card { background: #fffefa; border: 1px solid #dcded5; border-radius: 12px; padding: 20px; }
+.rf-icon { width: 28px; height: 28px; background: #174d3d; border-radius: 6px; margin-bottom: 12px; }
+.rf-card-title { font-size: 17px; margin-bottom: 6px; }
+.rf-card-desc { font-size: 14px; color: #69716a; }
+.rf-step-num { font-size: 24px; color: #174d3d; font-weight: 700; }
+.rf-list { padding-left: 18px; font-size: 14px; color: #69716a; }
+.rf-plan-name { font-size: 18px; color: #174d3d; margin-bottom: 6px; }
+.rf-faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rf-faq-item { border: 1px solid #dcded5; border-radius: 8px; padding: 12px; background: #fffefa; }
+.rf-faq-item summary { cursor: pointer; font-weight: 600; }
+.rf-cta { background: #174d3d; color: #fff; padding: 48px 0; text-align: center; }
+.rf-cta-title { font-size: 28px; margin-bottom: 8px; }
+.rf-cta-desc { margin-bottom: 16px; }
+.rf-footer { background: #123a2f; color: #fff; padding: 40px 0 20px; }
+.rf-footer-inner { display: flex; justify-content: space-between; gap: 24px; }
+.rf-footer-desc { color: #dcded5; font-size: 14px; }
+.rf-footer-cols { display: flex; gap: 40px; }
+.rf-footer-cols h4 { font-size: 12px; margin-bottom: 8px; }
+.rf-footer-cols a { display: block; color: #fff; text-decoration: none; font-size: 14px; margin-bottom: 4px; }
+.rf-copyright { font-size: 12px; color: #dcded5; margin-top: 16px; }
+@media (max-width: 1024px) { .rf-grid-3 { grid-template-columns: repeat(2, 1fr); } .rf-grid-4 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 768px) { .rf-nav-links { display: none; } .rf-grid-3, .rf-grid-4, .rf-faq { grid-template-columns: 1fr; } .rf-hero-title { font-size: 40px; } .rf-hero { height: 400px; } .rf-footer-inner { flex-direction: column; } }
