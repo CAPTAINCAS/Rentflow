@@ -68,7 +68,7 @@ const config: Record<Mode, {
   },
 };
 
-const AUTH_BG_IMAGE = "/images/rentflow-apartments.svg";
+const AUTH_BG_IMAGE = "/images/rentflow-bg.png";
 
 export function AuthPage({ mode }: { mode: Mode }) {
   const router = useRouter();
@@ -241,10 +241,6 @@ export function AuthPage({ mode }: { mode: Mode }) {
         </div>
       </div>
 
-      {/* Photo credit */}
-      <footer className="auth-photo-credit" aria-hidden="true">
-        <p>Background photo by <a href="https://unsplash.com/@chuttersnap" target="_blank" rel="noopener noreferrer">Chuttersnap</a> on <a href="https://unsplash.com" target="_blank" rel="noopener noreferrer">Unsplash</a></p>
-      </footer>
     </main>
   );
 }
