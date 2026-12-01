@@ -1,0 +1,11 @@
+const fs = require('fs');
+const file = '/home/fidel/Desktop/Rentflow/frontend/components/app-shell.tsx';
+let content = fs.readFileSync(file, 'utf8');
+const search1 = 'couldn' + '&' + 'apos;' + "'" + 't';
+const replace1 = 'couldn' + '&' + 'apos;' + 't';
+const search2 = 'isn' + '&' + 'apos;' + "'" + 't';
+const replace2 = 'isn' + '&' + 'apos;' + 't';
+content = content.replace(search1, replace1);
+content = content.replace(search2, replace2);
+fs.writeFileSync(file, content);
+console.log('Fixed');

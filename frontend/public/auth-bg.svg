@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="skyGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#1a3a2e;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#2d5a4a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#174d3d;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="buildingGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#2a4a3e;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#1a3a2e;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="windowGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#f6efdf;stop-opacity:0.9" />
+      <stop offset="100%" style="stop-color:#a06a21;stop-opacity:0.6" />
+    </linearGradient>
+    <radialGradient id="lightGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" style="stop-color:#f6efdf;stop-opacity:0.4" />
+      <stop offset="100%" style="stop-color:#a06a21;stop-opacity:0" />
+    </radialGradient>
+  </defs>
+  
+  <!-- Sky background -->
+  <rect width="1920" height="1080" fill="url(#skyGradient)"/>
+  
+  <!-- Subtle atmospheric elements -->
+  <g opacity="0.15">
+    <circle cx="1800" cy="150" r="80" fill="#f6efdf"/>
+    <circle cx="1750" cy="180" r="40" fill="#f6efdf"/>
+    <circle cx="1850" cy="170" r="30" fill="#f6efdf"/>
+  </g>
+  
+  <!-- Distant hills -->
+  <path d="M0,700 Q300,600 600,650 Q900,550 1200,600 Q1500,500 1920,550 L1920,1080 L0,1080 Z" fill="#123a2f" opacity="0.6"/>
+  <path d="M0,800 Q400,720 800,760 Q1200,680 1600,720 Q1920,680 1920,750 L1920,1080 L0,1080 Z" fill="#174d3d" opacity="0.5"/>
+  
+  <!-- Main building silhouette - modern Kenyan apartment block -->
+  <g transform="translate(300, 200)">
+    <!-- Building main structure -->
+    <rect x="0" y="0" width="400" height="600" fill="url(#buildingGradient)"/>
+    
+    <!-- Balconies -->
+    <g fill="#1a3a2e" opacity="0.8">
+      <rect x="-20" y="80" width="440" height="12" rx="2"/>
+      <rect x="-20" y="200" width="440" height="12" rx="2"/>
+      <rect x="-20" y="320" width="440" height="12" rx="2"/>
+      <rect x="-20" y="440" width="440" height="12" rx="2"/>
+      <rect x="-20" y="560" width="440" height="12" rx="2"/>
+    </g>
+    
+    <!-- Windows grid -->
+    <g fill="url(#windowGradient)">
+      <!-- Left column windows -->
+      <rect x="30" y="30" width="60" height="80" rx="4"/>
+      <rect x="30" y="150" width="60" height="80" rx="4"/>
+      <rect x="30" y="270" width="60" height="80" rx="4"/>
+      <rect x="30" y="390" width="60" height="80" rx="4"/>
+      <rect x="30" y="510" width="60" height="80" rx="4"/>
+      
+      <!-- Middle column windows -->
+      <rect x="170" y="30" width="60" height="80" rx="4"/>
+      <rect x="170" y="150" width="60" height="80" rx="4"/>
+      <rect x="170" y="270" width="60" height="80" rx="4"/>
+      <rect x="170" y="390" width="60" height="80" rx="4"/>
+      <rect x="170" y="510" width="60" height="80" rx="4"/>
+      
+      <!-- Right column windows -->
+      <rect x="310" y="30" width="60" height="80" rx="4"/>
+      <rect x="310" y="150" width="60" height="80" rx="4"/>
+      <rect x="310" y="270" width="60" height="80" rx="4"/>
+      <rect x="310" y="390" width="60" height="80" rx="4"/>
+      <rect x="310" y="510" width="60" height="80" rx="4"/>
+    </g>
+    
+    <!-- Some windows lit -->
+    <g fill="url(#lightGlow)">
+      <rect x="30" y="30" width="60" height="80" rx="4" opacity="0.3"/>
+      <rect x="170" y="150" width="60" height="80" rx="4" opacity="0.4"/>
+      <rect x="310" y="270" width="60" height="80" rx="4" opacity="0.3"/>
+      <rect x="30" y="390" width="60" height="80" rx="4" opacity="0.2"/>
+      <rect x="170" y="510" width="60" height="80" rx="4" opacity="0.3"/>
+    </g>
+    
+    <!-- Roof -->
+    <rect x="-10" y="-10" width="420" height="20" fill="#0d281f" rx="4 4 0 0"/>
+    <rect x="180" y="-50" width="40" height="50" fill="#0d281f"/>
+  </g>
+  
+  <!-- Second building -->
+  <g transform="translate(900, 280)" opacity="0.7">
+    <rect x="0" y="0" width="320" height="500" fill="url(#buildingGradient)"/>
+    
+    <g fill="#1a3a2e" opacity="0.8">
+      <rect x="-15" y="70" width="350" height="10" rx="2"/>
+      <rect x="-15" y="180" width="350" height="10" rx="2"/>
+      <rect x="-15" y="290" width="350" height="10" rx="2"/>
+      <rect x="-15" y="400" width="350" height="10" rx="2"/>
+    </g>
+    
+    <g fill="url(#windowGradient)">
+      <rect x="25" y="25" width="50" height="70" rx="3"/>
+      <rect x="25" y="135" width="50" height="70" rx="3"/>
+      <rect x="25" y="245" width="50" height="70" rx="3"/>
+      <rect x="25" y="355" width="50" height="70" rx="3"/>
+      
+      <rect x="135" y="25" width="50" height="70" rx="3"/>
+      <rect x="135" y="135" width="50" height="70" rx="3"/>
+      <rect x="135" y="245" width="50" height="70" rx="3"/>
+      <rect x="135" y="355" width="50" height="70" rx="3"/>
+      
+      <rect x="245" y="25" width="50" height="70" rx="3"/>
+      <rect x="245" y="135" width="50" height="70" rx="3"/>
+      <rect x="245" y="245" width="50" height="70" rx="3"/>
+      <rect x="245" y="355" width="50" height="70" rx="3"/>
+    </g>
+    
+    <g fill="url(#lightGlow)">
+      <rect x="135" y="25" width="50" height="70" rx="3" opacity="0.3"/>
+      <rect x="245" y="245" width="50" height="70" rx="3" opacity="0.2"/>
+    </g>
+    
+    <rect x="-5" y="-8" width="330" height="16" fill="#0d281f" rx="3 3 0 0"/>
+  </g>
+  
+  <!-- Third building - smaller -->
+  <g transform="translate(1400, 350)" opacity="0.5">
+    <rect x="0" y="0" width="240" height="400" fill="url(#buildingGradient)"/>
+    
+    <g fill="#1a3a2e" opacity="0.8">
+      <rect x="-10" y="60" width="260" height="8" rx="2"/>
+      <rect x="-10" y="160" width="260" height="8" rx="2"/>
+      <rect x="-10" y="260" width="260" height="8" rx="2"/>
+      <rect x="-10" y="360" width="260" height="8" rx="2"/>
+    </g>
+    
+    <g fill="url(#windowGradient)">
+      <rect x="20" y="20" width="45" height="60" rx="3"/>
+      <rect x="20" y="120" width="45" height="60" rx="3"/>
+      <rect x="20" y="220" width="45" height="60" rx="3"/>
+      <rect x="20" y="320" width="45" height="60" rx="3"/>
+      
+      <rect x="105" y="20" width="45" height="60" rx="3"/>
+      <rect x="105" y="120" width="45" height="60" rx="3"/>
+      <rect x="105" y="220" width="45" height="60" rx="3"/>
+      <rect x="105" y="320" width="45" height="60" rx="3"/>
+      
+      <rect x="175" y="20" width="45" height="60" rx="3"/>
+      <rect x="175" y="120" width="45" height="60" rx="3"/>
+      <rect x="175" y="220" width="45" height="60" rx="3"/>
+      <rect x="175" y="320" width="45" height="60" rx="3"/>
+    </g>
+    
+    <rect x="0" y="-6" width="240" height="14" fill="#0d281f" rx="3 3 0 0"/>
+  </g>
+  
+  <!-- Foreground elements - palm trees -->
+  <g transform="translate(100, 750)" opacity="0.4">
+    <path d="M20,0 Q20,-100 60,-120 Q100,-100 100,0 Z" fill="#0d281f"/>
+    <ellipse cx="60" cy="-120" rx="30" ry="40" fill="#174d3d"/>
+    <ellipse cx="40" cy="-130" rx="20" ry="30" fill="#1a3a2e"/>
+    <ellipse cx="80" cy="-130" rx="20" ry="30" fill="#1a3a2e"/>
+  </g>
+  
+  <g transform="translate(1700, 780)" opacity="0.3">
+    <path d="M20,0 Q20,-80 50,-100 Q80,-80 80,0 Z" fill="#0d281f"/>
+    <ellipse cx="50" cy="-100" rx="25" ry="35" fill="#174d3d"/>
+    <ellipse cx="35" cy="-110" rx="15" ry="25" fill="#1a3a2e"/>
+    <ellipse cx="65" cy="-110" rx="15" ry="25" fill="#1a3a2e"/>
+  </g>
+  
+  <!-- Subtle ground texture -->
+  <g opacity="0.1">
+    <rect x="0" y="900" width="1920" height="180" fill="#0d281f"/>
+    <g fill="#1a3a2e">
+      <circle cx="200" cy="950" r="3"/>
+      <circle cx="500" cy="980" r="2"/>
+      <circle cx="800" cy="930" r="4"/>
+      <circle cx="1100" cy="960" r="2"/>
+      <circle cx="1400" cy="940" r="3"/>
+      <circle cx="1700" cy="970" r="2"/>
+    </g>
+  </g>
+</svg>

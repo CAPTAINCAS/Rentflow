@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -12,6 +13,7 @@ import { buildTenantLedger } from "@/lib/ledger";
 import { useSession } from "@/components/app-shell";
 import { useAccountContext } from "@/components/account-context";
 import { EmptyState, ErrorState, Field, Loading, StatusPill, DashboardSkeleton, TenantSkeleton } from "@/components/ui";
+import { Icon, kpiIcons, activityIcons, quickActionIcons } from "@/components/icons";
 
 type ScreenKind = "dashboard" | "properties" | "units" | "tenants" | "leases" | "ledger" | "payments" | "review" | "reports" | "tenant" | "tenantPayments" | "maintenance" | "maintenanceDetail" | "maintenanceManage";
 type SelectSource = "properties" | "units" | "tenants";
@@ -122,9 +124,6 @@ function useList(key: string, endpoint: string, resourceKey: string, accountId?:
 function QueryError({ error, retry }: { error: unknown; retry: () => void }) {
   return <ErrorState message={(error as Error)?.message || "The API could not return this information."} onRetry={retry} />;
 }
-function Metric({ label, value, note }: { label: string; value: string; note?: string }) {
-  return <div className="metric"><span className="metric-label">{label}</span><span className="metric-value">{value}</span>{note && <span className="metric-note">{note}</span>}</div>;
-}
 function metricValue(source: JsonRecord, keys: string[]) { return firstValue(source, keys); }
 
 function Dashboard() {
@@ -150,259 +149,381 @@ function Dashboard() {
   const activeTenants = metricValue(data, ["active_tenants"]);
   const recent = collection(firstValue(data, ["recent_payments"]), "payments");
   const recentActivity = collection(firstValue(data, ["recent_activity"]), "activity");
+  const leases = collection(firstValue(data, ["leases"]), "leases");
+  const maintenance = collection(firstValue(data, ["maintenance"]), "maintenance");
   const occupancyRate = totalUnits && occupiedUnits ? Math.round((Number(occupiedUnits) / Number(totalUnits)) * 100) : 0;
   const collectionRateValue = rate === undefined ? null : Number(rate);
+  const expiringLeases = leases
+    .filter(l => {
+      const end = stringValue(l.end_date);
+      if (!end) return false;
+      const endDate = new Date(end);
+      const diff = (endDate.getTime() - now) / (1000 * 60 * 60 * 24);
+      return diff >= 0 && diff <= 60;
+    })
+    .sort((a, b) => new Date(stringValue(a.end_date)).getTime() - new Date(stringValue(b.end_date)).getTime())
+    .slice(0, 5);
+  const pendingMaintenance = maintenance
+    .filter(m => stringValue(m.status) === "submitted" || stringValue(m.status) === "under_review")
+    .slice(0, 5);
   
-  return <>
-    <Header eyebrow="PROPERTY OPERATIONS" title="Dashboard" description="A live view of rent due, received and still needing attention." action={<Link className="button button-primary" href="/payments/review">Review unmatched</Link>} />
-    
-    {/* KPI Cards */}
-    <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
-      <div className="kpi-card primary">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Expected This Month</span>
-            <span className="kpi-value">{formatMoney(expected)}</span>
-          </div>
-          <div className="kpi-icon green" aria-hidden="true">💰</div>
-        </div>
-        <span className="kpi-note">Rent due this month</span>
-      </div>
-      <div className="kpi-card primary">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Collected This Month</span>
-            <span className="kpi-value">{formatMoney(collected)}</span>
-          </div>
-          <div className="kpi-icon green" aria-hidden="true">✅</div>
-        </div>
-        <span className="kpi-note">Completed payments recorded</span>
-      </div>
-      <div className="kpi-card warning">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Collection Rate</span>
-            <span className="kpi-value">{collectionRateValue === null ? "—" : `${collectionRateValue.toFixed(0)}%`}</span>
-          </div>
-          <div className="kpi-icon amber" aria-hidden="true">📊</div>
-        </div>
-        <span className="kpi-trend {collectionRateValue !== null && collectionRateValue >= 90 ? 'up' : collectionRateValue !== null && collectionRateValue < 70 ? 'down' : 'neutral'}">
-          {collectionRateValue !== null && collectionRateValue >= 90 ? '↑ Excellent' : collectionRateValue !== null && collectionRateValue < 70 ? '↓ Needs attention' : '→ On track'}
-        </span>
-      </div>
-      <div className="kpi-card danger">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Arrears Total</span>
-            <span className="kpi-value">{formatMoney(arrears)}</span>
-          </div>
-          <div className="kpi-icon rust" aria-hidden="true">⚠️</div>
-        </div>
-        <span className="kpi-note">{stringValue(vacant) || "0"} vacant units · {occupancyRate}% occupied</span>
-      </div>
-    </div>
-
-    {/* Secondary KPIs */}
-    <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
-      <div className="kpi-card info">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Properties</span>
-            <span className="kpi-value">{stringValue(totalProperties) || "0"}</span>
-          </div>
-          <div className="kpi-icon blue" aria-hidden="true">🏢</div>
-        </div>
-        <span className="kpi-note">Active properties</span>
-      </div>
-      <div className="kpi-card info">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Units</span>
-            <span className="kpi-value">{stringValue(totalUnits) || "0"}</span>
-          </div>
-          <div className="kpi-icon blue" aria-hidden="true">🚪</div>
-        </div>
-        <span className="kpi-note">{stringValue(occupiedUnits) || "0"} occupied</span>
-      </div>
-      <div className="kpi-card info">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Active Tenants</span>
-            <span className="kpi-value">{stringValue(activeTenants) || "0"}</span>
-          </div>
-          <div className="kpi-icon blue" aria-hidden="true">👥</div>
-        </div>
-        <span className="kpi-note">Currently leased</span>
-      </div>
-      <div className="kpi-card info">
-        <div className="kpi-header">
-          <div>
-            <span className="kpi-label">Occupancy</span>
-            <span className="kpi-value">{occupancyRate}%</span>
-          </div>
-          <div className="kpi-icon blue" aria-hidden="true">📈</div>
-        </div>
-        <span className="kpi-trend {occupancyRate >= 90 ? 'up' : occupancyRate < 70 ? 'down' : 'neutral'}">
-          {occupancyRate >= 90 ? '↑ Strong' : occupancyRate < 70 ? '↓ Low' : '→ Stable'}
-        </span>
-      </div>
-    </div>
-
-    <div className="content-grid">
-      <div>
-        {/* Collection Chart */}
-        <section className="chart-card">
-          <div className="chart-header">
-            <div>
-              <h2 className="chart-title">Rent Collection Trend</h2>
-              <p className="chart-subtitle">Monthly expected vs collected (last 6 months)</p>
+  return (
+    <>
+      <Header
+        eyebrow="PROPERTY OPERATIONS"
+        title="Dashboard"
+        description="A live view of rent due, received and still needing attention."
+        action={<Link className="button button-primary" href="/payments/review">Review unmatched</Link>}
+      />
+      
+      {/* Primary KPI Cards - Premium Design */}
+      <section className="kpi-section" aria-label="Key Financial Metrics">
+        <div className="kpi-grid primary">
+          <article className="kpi-card premium primary">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper green">
+                <Icon name={kpiIcons.collection} size={24} />
+              </div>
+              <div className="kpi-trend-indicator up">
+                <Icon name="trendingUp" size={12} />
+                <span>This month</span>
+              </div>
             </div>
-          </div>
-          <div className="chart-wrapper">
-            <CollectionChart data={firstValue(data, ["collection_trend"])} />
-          </div>
-          <div className="chart-legend">
-            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--green)"}}></span>Expected</div>
-            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--amber)"}}></span>Collected</div>
-            <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--rust)"}}></span>Arrears</div>
-          </div>
-        </section>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Expected This Month</p>
+              <p className="kpi-value">{formatMoney(expected)}</p>
+              <p className="kpi-detail">Rent due from active leases</p>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-sparkline" aria-hidden="true">▁▂▃▅▆▇█▇▆▅▃▂▁</span>
+              <span className="kpi-footnote">Monthly projection</span>
+            </div>
+          </article>
 
-        {/* Recent Activity */}
-        <section className="activity-card">
-          <div className="activity-header">
-            <h2 className="activity-title">Recent Activity</h2>
-            <Link className="text-link" href="/payments">View all payments</Link>
-          </div>
-          <div className="activity-list">
-            {recent.length > 0 ? recent.slice(0, 5).map((payment, idx) => (
-              <div key={stringValue(payment.id) || idx} className="activity-item">
-                <div className="activity-icon payment" aria-hidden="true">💳</div>
-                <div className="activity-content">
-                  <div className="activity-main">Payment from {stringValue(payment.tenant_name) || "Unknown tenant"}</div>
-                  <div className="activity-meta">
-                    <span>{stringValue(payment.unit_code) || "—"}</span>
-                    <span>{formatDate(payment.payment_date)}</span>
-                    <span>{stringValue(payment.method) || "—"}</span>
-                  </div>
-                </div>
-                <div className="activity-amount">{formatMoney(payment.amount)}</div>
+          <article className="kpi-card premium primary">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper green">
+                <Icon name={kpiIcons.revenue} size={24} />
               </div>
-            )) : recentActivity.length > 0 ? recentActivity.slice(0, 5).map((activity, idx) => (
-              <div key={stringValue(activity.id) || idx} className="activity-item">
-                <div className={`activity-icon ${stringValue(activity.type) || "payment"}`} aria-hidden="true">
-                  {stringValue(activity.type) === "maintenance" ? "🔧" : stringValue(activity.type) === "lease" ? "📄" : "👤"}
-                </div>
-                <div className="activity-content">
-                  <div className="activity-main">{stringValue(activity.description) || "Activity recorded"}</div>
-                  <div className="activity-meta">
-                    <span>{formatDate(activity.created_at)}</span>
-                  </div>
-                </div>
+              <div className="kpi-trend-indicator up">
+                <Icon name="checkCircle" size={12} />
+                <span>Recorded</span>
               </div>
-            )) : (
-              <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
-                No recent activity recorded
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Collected This Month</p>
+              <p className="kpi-value">{formatMoney(collected)}</p>
+              <p className="kpi-detail">Completed payments recorded</p>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-sparkline" aria-hidden="true">▂▃▅▆▇█▇▆▅▃▂</span>
+              <span className="kpi-footnote">Strong collection</span>
+            </div>
+          </article>
 
-      <aside>
-        {/* Quick Actions */}
-        <div className="section-heading" style={{ marginTop: 0 }}>
-          <h2>Quick Actions</h2>
+          <article className="kpi-card premium warning">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper amber">
+                <Icon name={kpiIcons.occupancy} size={24} />
+              </div>
+              <div className="kpi-trend-indicator {collectionRateValue !== null && collectionRateValue >= 90 ? 'up' : collectionRateValue !== null && collectionRateValue < 70 ? 'down' : 'neutral'}">
+                <Icon name={collectionRateValue !== null && collectionRateValue >= 90 ? 'trendingUp' : collectionRateValue !== null && collectionRateValue < 70 ? 'trendingDown' : 'minus'} size={12} />
+                <span>{collectionRateValue !== null ? `${collectionRateValue.toFixed(0)}%` : '—'}</span>
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Collection Rate</p>
+              <p className="kpi-value">{collectionRateValue === null ? "—" : `${collectionRateValue.toFixed(0)}%`}</p>
+              <p className="kpi-detail">
+                {collectionRateValue !== null && collectionRateValue >= 90 ? 'Excellent' :
+                 collectionRateValue !== null && collectionRateValue < 70 ? 'Needs attention' : 'On track'}
+              </p>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-sparkline" aria-hidden="true">▁▂▃▅▆▇▆▅▃▂▁</span>
+              <span className="kpi-footnote">Monthly performance</span>
+            </div>
+          </article>
+
+          <article className="kpi-card premium danger">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper rust">
+                <Icon name={kpiIcons.arrears} size={24} />
+              </div>
+              <div className="kpi-trend-indicator neutral">
+                <Icon name="alert" size={12} />
+                <span>{String(vacant) || "0"} vacant</span>
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Arrears Total</p>
+              <p className="kpi-value">{formatMoney(arrears)}</p>
+              <p className="kpi-detail">{occupancyRate}% occupied · {String(vacant) || "0"} vacant units</p>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-sparkline" aria-hidden="true">▁▂▃▅▆▇█▇▆▅▃▂▁</span>
+              <span className="kpi-footnote">Requires follow-up</span>
+            </div>
+          </article>
         </div>
-        <div className="quick-action-grid">
-          <Link className="quick-action" href="/properties">
-            <div className="quick-action-icon" aria-hidden="true">🏢</div>
-            <span className="quick-action-label">Add Property</span>
-            <span className="quick-action-hint">New building</span>
-          </Link>
-          <Link className="quick-action" href="/units">
-            <div className="quick-action-icon" aria-hidden="true">🚪</div>
-            <span className="quick-action-label">Add Unit</span>
-            <span className="quick-action-hint">New rental unit</span>
-          </Link>
-          <Link className="quick-action" href="/tenants">
-            <div className="quick-action-icon" aria-hidden="true">👤</div>
-            <span className="quick-action-label">Add Tenant</span>
-            <span className="quick-action-hint">New resident</span>
-          </Link>
-          <Link className="quick-action" href="/leases">
-            <div className="quick-action-icon" aria-hidden="true">📄</div>
-            <span className="quick-action-label">Create Lease</span>
-            <span className="quick-action-hint">New agreement</span>
-          </Link>
-          <Link className="quick-action" href="/payments">
-            <div className="quick-action-icon" aria-hidden="true">💰</div>
-            <span className="quick-action-label">Record Payment</span>
-            <span className="quick-action-hint">Manual entry</span>
-          </Link>
-          <Link className="quick-action" href="/maintenance">
-            <div className="quick-action-icon" aria-hidden="true">🔧</div>
-            <span className="quick-action-label">Maintenance</span>
-            <span className="quick-action-hint">Manage requests</span>
-          </Link>
-        </div>
+      </section>
 
-        {/* Upcoming Lease Expirations */}
-        <section className="activity-card">
-          <div className="activity-header">
-            <h2 className="activity-title">Lease Expirations</h2>
-            <Link className="text-link" href="/leases">View all leases</Link>
-          </div>
-          <div className="activity-list">
-            {(() => {
-              const leases = collection(firstValue(data, ["leases"]), "leases");
-              const expiring = leases
-                .filter(l => {
-                  const end = stringValue(l.end_date);
-                  if (!end) return false;
-                  const endDate = new Date(end);
-                  const now = new Date();
-                  const diff = (endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
-                  return diff >= 0 && diff <= 60;
-                })
-                .sort((a, b) => new Date(stringValue(a.end_date)).getTime() - new Date(stringValue(b.end_date)).getTime())
-                .slice(0, 5);
-              return expiring.length > 0 ? expiring.map((lease, idx) => (
-                <div key={stringValue(lease.id) || idx} className="activity-item">
-                  <div className="activity-icon lease" aria-hidden="true">📄</div>
+      {/* Secondary KPIs - Portfolio Overview */}
+      <section className="kpi-section secondary" aria-label="Portfolio Overview">
+        <div className="kpi-grid secondary">
+          <article className="kpi-card premium info">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name={kpiIcons.properties} size={24} />
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Properties</p>
+              <p className="kpi-value">{String(totalProperties) || "0"}</p>
+              <p className="kpi-detail">Active properties in portfolio</p>
+            </div>
+          </article>
+
+          <article className="kpi-card premium info">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name={kpiIcons.units} size={24} />
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Units</p>
+              <p className="kpi-value">{String(totalUnits) || "0"}</p>
+              <p className="kpi-detail">{String(occupiedUnits) || "0"} occupied · {String(vacant) || "0"} vacant</p>
+            </div>
+          </article>
+
+          <article className="kpi-card premium info">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name={kpiIcons.tenants} size={24} />
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Active Tenants</p>
+              <p className="kpi-value">{String(activeTenants) || "0"}</p>
+              <p className="kpi-detail">Currently under lease</p>
+            </div>
+          </article>
+
+          <article className="kpi-card premium info">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name={kpiIcons.occupancy} size={24} />
+              </div>
+            </div>
+            <div className="kpi-card-body">
+              <p className="kpi-label">Occupancy Rate</p>
+              <p className="kpi-value">{occupancyRate}%</p>
+              <p className="kpi-detail">
+                {occupancyRate >= 90 ? 'Strong' : occupancyRate < 70 ? 'Low' : 'Stable'}
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Main Content Grid */}
+      <div className="dashboard-content-grid">
+        <div className="dashboard-main">
+          {/* Collection Chart - Enhanced */}
+          <section className="chart-card premium">
+            <div className="chart-header">
+              <div>
+                <h2 className="chart-title">Rent Collection Trend</h2>
+                <p className="chart-subtitle">Monthly expected vs collected vs arrears (last 6 months)</p>
+              </div>
+              <div className="chart-actions">
+                <button className="button button-ghost button-sm" aria-label="Download collection data">
+                  <Icon name="download" size={14} />
+                  <span>Export</span>
+                </button>
+                <button className="button button-ghost button-sm" aria-label="Refresh chart">
+                  <Icon name="refresh" size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="chart-wrapper">
+              <CollectionChart data={firstValue(data, ["collection_trend"])} />
+            </div>
+            <div className="chart-legend">
+              <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--green)"}}></span>Expected</div>
+              <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--amber)"}}></span>Collected</div>
+              <div className="chart-legend-item"><span className="chart-legend-color" style={{background: "var(--rust)"}}></span>Arrears</div>
+            </div>
+          </section>
+
+          {/* Recent Activity */}
+          <section className="activity-card premium">
+            <div className="activity-header">
+              <h2 className="activity-title">Recent Activity</h2>
+              <Link className="text-link" href="/payments">View all payments</Link>
+            </div>
+            <div className="activity-list">
+              {recent.length > 0 ? recent.slice(0, 5).map((payment, idx) => (
+                <div key={stringValue(payment.id) || idx} className="activity-item premium">
+                  <div className="activity-icon payment" aria-hidden="true">
+                    <Icon name={activityIcons.payment} size={16} />
+                  </div>
                   <div className="activity-content">
-                    <div className="activity-main">{stringValue(lease.tenant_name) || "Unknown tenant"}</div>
+                    <div className="activity-main">Payment from {stringValue(payment.tenant_name) || "Unknown tenant"}</div>
                     <div className="activity-meta">
-                      <span>{stringValue(lease.unit_code) || "—"}</span>
-                      <span>Expires {formatDate(lease.end_date)}</span>
+                      <span>{stringValue(payment.unit_code) || "—"}</span>
+                      <span>{formatDate(payment.payment_date)}</span>
+                      <span>{stringValue(payment.method) || "—"}</span>
                     </div>
                   </div>
-                  <div className="activity-amount" style={{ color: "var(--amber)" }}>{Math.ceil((new Date(stringValue(lease.end_date)).getTime() - now) / (1000 * 60 * 60 * 24))} days</div>
+                  <div className="activity-amount">{formatMoney(payment.amount)}</div>
                 </div>
-              )) : (
-                <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
-                  No upcoming expirations
+              )) : recentActivity.length > 0 ? recentActivity.slice(0, 5).map((activity, idx) => {
+                const type = stringValue(activity.type);
+                const iconName = type === "maintenance" ? "wrench" : type === "lease" ? "fileText" : "user";
+                return (
+                  <div key={stringValue(activity.id) || idx} className="activity-item premium">
+                    <div className="activity-icon" style={{ background: "var(--blue-pale)", color: "var(--blue)" }} aria-hidden="true">
+                      <Icon name={iconName} size={16} />
+                    </div>
+                    <div className="activity-content">
+                      <div className="activity-main">{stringValue(activity.description) || "Activity recorded"}</div>
+                      <div className="activity-meta">
+                        <span>{formatDate(activity.created_at)}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }) : (
+                <div className="activity-item empty" style={{ justifyContent: "center", color: "var(--muted)" }}>
+                  <Icon name="info" size={20} />
+                  <span>No recent activity recorded</span>
                 </div>
-              );
-            })()}
-          </div>
-        </section>
+              )}
+            </div>
+          </section>
+        </div>
 
-        {/* Maintenance Alerts */}
-        <section className="activity-card">
-          <div className="activity-header">
-            <h2 className="activity-title">Maintenance</h2>
-            <Link className="text-link" href="/maintenance">View all</Link>
-          </div>
-          <div className="activity-list">
-            {(() => {
-              const maintenance = collection(firstValue(data, ["maintenance"]), "maintenance");
-              const pending = maintenance
-                .filter(m => stringValue(m.status) === "submitted" || stringValue(m.status) === "under_review")
-                .slice(0, 5);
-              return pending.length > 0 ? pending.map((req, idx) => (
-                <div key={stringValue(req.id) || idx} className="activity-item">
-                  <div className="activity-icon maintenance" aria-hidden="true">🔧</div>
+        <aside className="dashboard-sidebar">
+          {/* Quick Actions - Redesigned */}
+          <section className="tools-section premium">
+            <div className="section-header">
+              <h2>Quick Actions</h2>
+              <p className="section-description">Common property management tasks</p>
+            </div>
+            <div className="tools-grid">
+              <Link className="tool-card" href="/properties">
+                <div className="tool-icon" style={{ background: "var(--green-pale)", color: "var(--green)" }}>
+                  <Icon name={quickActionIcons.addProperty} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Add Property</h3>
+                  <p>New building or complex</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+              <Link className="tool-card" href="/units">
+                <div className="tool-icon" style={{ background: "var(--blue-pale)", color: "var(--blue)" }}>
+                  <Icon name={quickActionIcons.addUnit} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Add Unit</h3>
+                  <p>New rental unit</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+              <Link className="tool-card" href="/tenants">
+                <div className="tool-icon" style={{ background: "var(--amber-pale)", color: "var(--amber)" }}>
+                  <Icon name={quickActionIcons.addTenant} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Add Tenant</h3>
+                  <p>New resident</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+              <Link className="tool-card" href="/leases">
+                <div className="tool-icon" style={{ background: "var(--rust-pale)", color: "var(--rust)" }}>
+                  <Icon name={quickActionIcons.createLease} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Create Lease</h3>
+                  <p>New agreement</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+              <Link className="tool-card" href="/payments">
+                <div className="tool-icon" style={{ background: "#e8efff", color: "#3a7bd5" }}>
+                  <Icon name={quickActionIcons.recordPayment} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Record Payment</h3>
+                  <p>Manual entry</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+              <Link className="tool-card" href="/maintenance">
+                <div className="tool-icon" style={{ background: "var(--green-pale)", color: "var(--green)" }}>
+                  <Icon name={quickActionIcons.maintenance} size={22} />
+                </div>
+                <div className="tool-content">
+                  <h3>Maintenance</h3>
+                  <p>Manage requests</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="tool-arrow" />
+              </Link>
+            </div>
+          </section>
+
+          {/* Upcoming Lease Expirations */}
+          <section className="activity-card premium">
+            <div className="activity-header">
+              <h2 className="activity-title">Lease Expirations</h2>
+              <Link className="text-link" href="/leases">View all leases</Link>
+            </div>
+            <div className="activity-list">
+              {expiringLeases.length > 0 ? expiringLeases.map((lease, idx) => {
+                const daysLeft = Math.ceil((new Date(stringValue(lease.end_date)).getTime() - now) / (1000 * 60 * 60 * 24));
+                const isUrgent = daysLeft <= 30;
+                return (
+                  <div key={stringValue(lease.id) || idx} className="activity-item premium">
+                    <div className="activity-icon lease" aria-hidden="true">
+                      <Icon name={activityIcons.lease} size={16} />
+                    </div>
+                    <div className="activity-content">
+                      <div className="activity-main">{stringValue(lease.tenant_name) || "Unknown tenant"}</div>
+                      <div className="activity-meta">
+                        <span>{stringValue(lease.unit_code) || "—"}</span>
+                        <span>Expires {formatDate(lease.end_date)}</span>
+                      </div>
+                    </div>
+                    <div className="activity-amount" style={{ color: isUrgent ? "var(--rust)" : "var(--amber)" }}>
+                      {daysLeft} days
+                    </div>
+                  </div>
+                );
+              }) : (
+                <div className="activity-item empty success" style={{ justifyContent: "center", color: "var(--green)" }}>
+                  <Icon name="checkCircle" size={20} />
+                  <span>No upcoming expirations</span>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Maintenance Alerts */}
+          <section className="activity-card premium">
+            <div className="activity-header">
+              <h2 className="activity-title">Maintenance</h2>
+              <Link className="text-link" href="/maintenance">View all</Link>
+            </div>
+            <div className="activity-list">
+              {pendingMaintenance.length > 0 ? pendingMaintenance.map((req, idx) => (
+                <div key={stringValue(req.id) || idx} className="activity-item premium">
+                  <div className="activity-icon maintenance" aria-hidden="true">
+                    <Icon name={activityIcons.maintenance} size={16} />
+                  </div>
                   <div className="activity-content">
                     <div className="activity-main">{stringValue(req.category) || "Maintenance request"}</div>
                     <div className="activity-meta">
@@ -413,16 +534,17 @@ function Dashboard() {
                   </div>
                 </div>
               )) : (
-                <div className="activity-item" style={{ justifyContent: "center", color: "var(--muted)" }}>
-                  No pending maintenance
+                <div className="activity-item empty success" style={{ justifyContent: "center", color: "var(--green)" }}>
+                  <Icon name="checkCircle" size={20} />
+                  <span>No pending maintenance</span>
                 </div>
-              );
-            })()}
-          </div>
-        </section>
-      </aside>
-    </div>
-  </>;
+              )}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
 }
 
 // Simple SVG-based chart component
@@ -821,47 +943,79 @@ function TenantHome({ paymentsOnly = false }: { paymentsOnly?: boolean }) {
           </div>
         </section>
 
-        {/* Quick Stats */}
-        <div className="summary-band" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px", border: "none", marginBottom: "24px", padding: 0 }}>
-          <div className="kpi-card info">
-            <div className="kpi-header">
-              <div>
-                <span className="kpi-label">Invoices</span>
-                <span className="kpi-value">{invoices.data ? String(invoices.data.length) : "0"}</span>
+        {/* Quick Stats - Premium KPI Cards */}
+        <div className="tenant-kpi-grid">
+          <div className="kpi-card premium">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name="fileText" size={20} />
               </div>
-              <div className="kpi-icon blue" aria-hidden="true">📄</div>
+              <div className="kpi-trend-indicator positive">
+                <Icon name="trendingUp" size={12} />
+                <span>All invoices</span>
+              </div>
             </div>
-            <span className="kpi-note">Total invoices</span>
+            <div className="kpi-card-body">
+              <span className="kpi-value-large">{invoices.data ? String(invoices.data.length) : "0"}</span>
+              <span className="kpi-label-large">Total Invoices</span>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-detail">View all invoices</span>
+            </div>
           </div>
-          <div className="kpi-card primary">
-            <div className="kpi-header">
-              <div>
-                <span className="kpi-label">Payments Made</span>
-                <span className="kpi-value">{payments.data ? String(payments.data.length) : "0"}</span>
+          <div className="kpi-card premium">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper green">
+                <Icon name="checkCircle" size={20} />
               </div>
-              <div className="kpi-icon green" aria-hidden="true">✅</div>
+              <div className="kpi-trend-indicator positive">
+                <Icon name="trendingUp" size={12} />
+                <span>Completed</span>
+              </div>
             </div>
-            <span className="kpi-note">Completed payments</span>
+            <div className="kpi-card-body">
+              <span className="kpi-value-large">{payments.data ? String(payments.data.length) : "0"}</span>
+              <span className="kpi-label-large">Payments Made</span>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-detail">Completed payments</span>
+            </div>
           </div>
-          <div className="kpi-card warning">
-            <div className="kpi-header">
-              <div>
-                <span className="kpi-label">Maintenance</span>
-                <span className="kpi-value">{maintenancePending}</span>
+          <div className="kpi-card premium">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper amber">
+                <Icon name="wrench" size={20} />
               </div>
-              <div className="kpi-icon amber" aria-hidden="true">🔧</div>
+              <div className="kpi-trend-indicator">
+                <Icon name="alertCircle" size={12} />
+                <span>Pending</span>
+              </div>
             </div>
-            <span className="kpi-note">Pending requests</span>
+            <div className="kpi-card-body">
+              <span className="kpi-value-large">{maintenancePending}</span>
+              <span className="kpi-label-large">Maintenance</span>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-detail">Pending requests</span>
+            </div>
           </div>
-          <div className="kpi-card info">
-            <div className="kpi-header">
-              <div>
-                <span className="kpi-label">Payment History</span>
-                <span className="kpi-value">{payments.data ? String(payments.data.length) : "0"}</span>
+          <div className="kpi-card premium">
+            <div className="kpi-card-header">
+              <div className="kpi-icon-wrapper blue">
+                <Icon name="history" size={20} />
               </div>
-              <div className="kpi-icon blue" aria-hidden="true">📋</div>
+              <div className="kpi-trend-indicator positive">
+                <Icon name="trendingUp" size={12} />
+                <span>History</span>
+              </div>
             </div>
-            <span className="kpi-note">View all records</span>
+            <div className="kpi-card-body">
+              <span className="kpi-value-large">{payments.data ? String(payments.data.length) : "0"}</span>
+              <span className="kpi-label-large">Payment History</span>
+            </div>
+            <div className="kpi-card-footer">
+              <span className="kpi-detail">View all records</span>
+            </div>
           </div>
         </div>
       </>
@@ -918,7 +1072,8 @@ function categoryLabel(value: unknown): string {
 }
 
 function TenantMaintenance() {
-  const session = useSession();
+  const pathname = usePathname();
+  const session = useSession(pathname);
   const requests = useList("maintenance-requests", "/maintenance/requests", "maintenance-requests");
   const client = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
@@ -1009,7 +1164,8 @@ function LandlordMaintenance() {
 }
 
 export function Screen({ kind }: { kind: ScreenKind }) {
-  const session = useSession();
+  const pathname = usePathname();
+  const session = useSession(pathname);
   if (session.isPending) return <Loading label="Checking your account role" />;
   if (session.isError) return <QueryError error={session.error} retry={() => session.refetch()} />;
   const role = stringValue(session.data?.role ?? asRecord(session.data?.user)?.role).toLowerCase();

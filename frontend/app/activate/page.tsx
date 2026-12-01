@@ -27,9 +27,9 @@ export default function ActivatePage() {
       await api("/auth/activate", { method: "POST", body: JSON.stringify({ token, password }) });
       setStatus("success");
       setMessage("Account activated. You can now log in.");
-    } catch (err: any) {
+    } catch (err) {
       setStatus("error");
-      setMessage(err?.message || "Activation failed");
+      setMessage(err instanceof Error ? err.message : "Activation failed");
     }
   }
 
