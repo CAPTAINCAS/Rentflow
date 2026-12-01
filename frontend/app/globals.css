@@ -4923,3 +4923,8 @@ tr:hover td {
 .rf-copyright { font-size: 12px; color: #dcded5; margin-top: 16px; }
 @media (max-width: 1024px) { .rf-grid-3 { grid-template-columns: repeat(2, 1fr); } .rf-grid-4 { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 768px) { .rf-nav-links { display: none; } .rf-grid-3, .rf-grid-4, .rf-faq { grid-template-columns: 1fr; } .rf-hero-title { font-size: 40px; } .rf-hero { height: 400px; } .rf-footer-inner { flex-direction: column; } }
+
+.rf-feature-card { transition: transform .2s, box-shadow .2s; }
+.rf-feature-card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(23,77,61,.12); }
+.rf-icon-wrap { width: 40px; height: 40px; border-radius: 10px; background: #eaf2ee; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; color: #174d3d; }
+.rf-icon-svg { width: 22px; height: 22px; }

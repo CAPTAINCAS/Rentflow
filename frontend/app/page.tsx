@@ -39,15 +39,17 @@ export default function Home() {
           <p className="rf-section-sub">From tenant records to rent collection, keep your property operations organised.</p>
           <div className="rf-grid rf-grid-3">
             {[
-              ["Property management", "Manage properties, units, occupancy and property information in one place."],
-              ["Tenant management", "Keep tenant records, contacts, lease details and tenant access organised."],
-              ["Rent tracking", "Track invoices, payments, balances and rent collection."],
-              ["M-Pesa payments", "Simplify payment tracking with M-Pesa payment support."],
-              ["Maintenance management", "Receive maintenance requests, track progress and manage resolutions."],
-              ["Reports and insights", "Monitor occupancy, rent performance and outstanding balances."],
-            ].map(([t, d]) => (
-              <div key={t} className="rf-card">
-                <div className="rf-icon" />
+              ["Property management", "Manage properties, units, occupancy and property information in one place.", "M3 21V7l9-4 9 4v14M9 21V11h6v10"],
+              ["Tenant management", "Keep tenant records, contacts, lease details and tenant access organised.", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
+              ["Rent tracking", "Track invoices, payments, balances and rent collection.", "M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"],
+              ["M-Pesa payments", "Simplify payment tracking with M-Pesa payment support.", "M2 10h20M2 14h20M6 6h.01M6 18h.01"],
+              ["Maintenance management", "Receive maintenance requests, track progress and manage resolutions.", "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"],
+              ["Reports and insights", "Monitor occupancy, rent performance and outstanding balances.", "M3 3v18h18M7 16l4-4 4 4 6-6"],
+            ].map(([t, d, path]) => (
+              <div key={t} className="rf-card rf-feature-card">
+                <div className="rf-icon-wrap">
+                  <svg viewBox="0 0 24 24" className="rf-icon-svg" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
+                </div>
                 <h3 className="rf-card-title">{t}</h3>
                 <p className="rf-card-desc">{d}</p>
               </div>
