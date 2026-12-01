@@ -10,7 +10,6 @@ import { useForm } from "react-hook-form";
 import { api, asRecord, setCsrfToken, setAccessToken, setRefreshToken } from "@/lib/api";
 import { Field } from "@/components/ui";
 import { Icon } from "./icons";
-import Image from "next/image";
 
 type Mode = "login" | "register";
 
@@ -116,13 +115,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
     <main className="auth-premium-page" role="main">
       {/* Photographic background */}
       <div className="auth-bg" aria-hidden="true">
-        <Image
+        <img
           src={AUTH_BG_IMAGE}
-          alt="Modern Nairobi apartment building with balconies"
+          alt="Modern Nairobi apartment building with balconies at dusk"
           className="auth-bg-image"
-          fill
-          priority
-          sizes="100vw"
         />
         <div className="auth-bg-overlay" />
         <div className="auth-bg-gradient" />

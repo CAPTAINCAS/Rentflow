@@ -1603,14 +1603,14 @@ tr:hover td {
 .auth-bg-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, rgba(23, 77, 61, 0.78) 0%, rgba(18, 58, 47, 0.88) 100%);
+  background: linear-gradient(135deg, rgba(23, 77, 61, 0.55) 0%, rgba(18, 58, 47, 0.7) 100%);
 }
 
 .auth-bg-gradient {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 80% 60% at 20% 30%, rgba(23, 77, 61, 0.25) 0%, transparent 70%),
-              radial-gradient(ellipse 60% 80% at 80% 70%, rgba(18, 58, 47, 0.35) 0%, transparent 60%);
+  background: radial-gradient(ellipse 80% 60% at 20% 30%, rgba(23, 77, 61, 0.2) 0%, transparent 70%),
+              radial-gradient(ellipse 60% 80% at 80% 70%, rgba(18, 58, 47, 0.25) 0%, transparent 60%);
 }
 
 /* Layout */
