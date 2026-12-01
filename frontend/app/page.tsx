@@ -7,7 +7,7 @@ export default function Home() {
       {/* Photographic background */}
       <div className="landing-bg" aria-hidden="true">
         <Image
-          src="/images/rentflow-apartments.svg"
+          src="/images/rentflow-bg.png"
           alt="Modern Nairobi apartment building with balconies at dusk"
           className="landing-bg-image"
           fill
